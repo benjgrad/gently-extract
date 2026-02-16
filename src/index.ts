@@ -4,9 +4,14 @@ import { pool } from './db/pool';
 import { app } from './app';
 import { createWorker } from './services/worker';
 import { createAIClient } from './ai/client';
+import { createEmbedder } from './services/embedder';
 
 // Make pool available to routes via app.locals
 app.locals.pool = pool;
+
+const aiClient = createAIClient(config.openaiApiKey);
+const embedder = createEmbedder(config.openaiApiKey);
+app.locals.embedder = embedder;
 
 const port = config.port;
 app.listen(port, () => {
@@ -14,8 +19,7 @@ app.listen(port, () => {
 });
 
 // Start worker polling loop alongside server
-const aiClient = createAIClient(config.openaiApiKey);
-const worker = createWorker(pool, { aiClient });
+const worker = createWorker(pool, { aiClient, embedder });
 worker.start();
 console.log('Worker polling started');
 

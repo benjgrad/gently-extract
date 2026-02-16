@@ -5,6 +5,7 @@ import { profileDocument } from './profiler';
 import { classify } from './classifier';
 import { extract } from './extractor';
 import { chunkDocument, mergeExtractions } from './chunker';
+import { Embedder } from './embedder';
 
 export interface WorkerOptions {
   pollIntervalMs?: number;
@@ -22,7 +23,7 @@ export interface Worker {
  * Process a single document through the full pipeline:
  * profile → classify → chunk → extract → store results
  */
-export async function processDocument(pool: Pool, client: AIClient, documentId: string): Promise<void> {
+export async function processDocument(pool: Pool, client: AIClient, documentId: string, embedder?: Embedder): Promise<void> {
   // 1. Fetch document
   const { rows: docs } = await pool.query<Document>(
     'SELECT * FROM documents WHERE id = $1',
@@ -115,14 +116,24 @@ export async function processDocument(pool: Pool, client: AIClient, documentId: 
     );
   }
 
-  // 10. Update document status
+  // 10. Generate and store embedding
+  if (embedder) {
+    const embeddingText = `${doc.original_text}\n\n${JSON.stringify(extraction.fields)}`;
+    const vector = await embedder.embed(embeddingText);
+    await pool.query(
+      `UPDATE extractions SET embedding = $1::vector WHERE id = $2`,
+      [`[${vector.join(',')}]`, extractionId],
+    );
+  }
+
+  // 11. Update document status
   await pool.query(
     `UPDATE documents SET status = $1, updated_at = NOW() WHERE id = $2`,
     ['extracted', doc.id],
   );
 }
 
-export function createWorker(pool: Pool, options: WorkerOptions & { aiClient?: AIClient } = {}): Worker {
+export function createWorker(pool: Pool, options: WorkerOptions & { aiClient?: AIClient; embedder?: Embedder } = {}): Worker {
   const pollIntervalMs = options.pollIntervalMs ?? 2000;
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -183,7 +194,7 @@ export function createWorker(pool: Pool, options: WorkerOptions & { aiClient?: A
 
     try {
       if (options.aiClient) {
-        await processDocument(pool, options.aiClient, job.document_id);
+        await processDocument(pool, options.aiClient, job.document_id, options.embedder);
       }
       await completeJob(job.id);
     } catch (err) {
