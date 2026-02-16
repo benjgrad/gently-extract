@@ -7,6 +7,7 @@ import schemaRouter from './routes/schemas';
 import documentRouter from './routes/documents';
 import searchRouter from './routes/search';
 import extractionsRouter from './routes/extractions';
+import queueRouter from './routes/queue';
 
 export const app = express();
 
@@ -19,6 +20,7 @@ app.use('/api/schemas', schemaRouter);
 app.use('/api/documents', documentRouter);
 app.use('/api/search', searchRouter);
 app.use('/api/extractions', extractionsRouter);
+app.use('/api/queue', queueRouter);
 
 // Error handling
 app.use(errorHandler);
