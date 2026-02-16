@@ -143,4 +143,68 @@ router.delete('/:id', async (req: Request, res: Response) => {
   }
 });
 
+// POST /api/schemas/:id/examples — Add a few-shot example to a document type
+router.post('/:id/examples', async (req: Request, res: Response) => {
+  try {
+    const pool = getPool(req);
+    const { id } = req.params;
+
+    // Verify schema exists
+    const { rows: existing } = await pool.query(
+      `SELECT id FROM document_types WHERE id = $1`,
+      [id]
+    );
+
+    if (existing.length === 0) {
+      return res.status(404).json({ error: 'Schema not found' });
+    }
+
+    // Validate required fields
+    const { content, label, notes } = req.body;
+
+    if (!content) {
+      return res.status(400).json({ error: 'Missing required field: content' });
+    }
+
+    const { rows } = await pool.query(
+      `INSERT INTO document_type_examples (document_type_id, content, label, notes)
+       VALUES ($1, $2, $3, $4) RETURNING *`,
+      [id, content, label || 'positive', notes || null]
+    );
+
+    res.status(201).json(rows[0]);
+  } catch (err) {
+    console.error('Error creating example:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// GET /api/schemas/:id/examples — List all examples for a document type
+router.get('/:id/examples', async (req: Request, res: Response) => {
+  try {
+    const pool = getPool(req);
+    const { id } = req.params;
+
+    // Verify schema exists
+    const { rows: existing } = await pool.query(
+      `SELECT id FROM document_types WHERE id = $1`,
+      [id]
+    );
+
+    if (existing.length === 0) {
+      return res.status(404).json({ error: 'Schema not found' });
+    }
+
+    const { rows } = await pool.query(
+      `SELECT * FROM document_type_examples WHERE document_type_id = $1 ORDER BY created_at ASC`,
+      [id]
+    );
+
+    res.json(rows);
+  } catch (err) {
+    console.error('Error listing examples:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 export default router;
