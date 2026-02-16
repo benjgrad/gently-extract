@@ -1,5 +1,10 @@
 import { Pool } from 'pg';
-import { ExtractionQueueJob } from '../types';
+import { ExtractionQueueJob, Document, DocumentType, DocumentTypeExample } from '../types';
+import { AIClient } from '../ai/client';
+import { profileDocument } from './profiler';
+import { classify } from './classifier';
+import { extract } from './extractor';
+import { chunkDocument, mergeExtractions } from './chunker';
 
 export interface WorkerOptions {
   pollIntervalMs?: number;
@@ -13,7 +18,111 @@ export interface Worker {
   stop(): Promise<void>;
 }
 
-export function createWorker(pool: Pool, options: WorkerOptions = {}): Worker {
+/**
+ * Process a single document through the full pipeline:
+ * profile → classify → chunk → extract → store results
+ */
+export async function processDocument(pool: Pool, client: AIClient, documentId: string): Promise<void> {
+  // 1. Fetch document
+  const { rows: docs } = await pool.query<Document>(
+    'SELECT * FROM documents WHERE id = $1',
+    [documentId],
+  );
+  if (docs.length === 0) throw new Error(`Document ${documentId} not found`);
+  const doc = docs[0];
+
+  // 2. Profile document
+  const profile = profileDocument(doc.original_text);
+  await pool.query(
+    `UPDATE documents SET section_count = $1, has_tables = $2, language = $3, updated_at = NOW() WHERE id = $4`,
+    [profile.section_count, profile.has_tables, profile.language, doc.id],
+  );
+
+  // 3. Fetch document types and examples for classification
+  const { rows: types } = await pool.query<DocumentType>(
+    'SELECT * FROM document_types WHERE is_active = true',
+  );
+  const { rows: examples } = await pool.query<DocumentTypeExample>(
+    'SELECT * FROM document_type_examples',
+  );
+
+  // 4. Classify
+  const classification = await classify(client, doc.original_text, types, examples, profile);
+
+  await pool.query(
+    `UPDATE documents SET document_type_id = $1, classification_confidence = $2, classification_reasoning = $3, updated_at = NOW() WHERE id = $4`,
+    [classification.document_type_id, classification.confidence, classification.reasoning, doc.id],
+  );
+
+  // 5. If unknown classification, mark as classified and stop
+  if (classification.type_name === 'unknown' || !classification.document_type_id) {
+    await pool.query(
+      `UPDATE documents SET status = $1, updated_at = NOW() WHERE id = $2`,
+      ['classified', doc.id],
+    );
+    return;
+  }
+
+  // 6. Fetch the matched document type for extraction
+  const { rows: matchedTypes } = await pool.query<DocumentType>(
+    'SELECT * FROM document_types WHERE id = $1',
+    [classification.document_type_id],
+  );
+  const docType = matchedTypes[0];
+
+  // 7. Chunk and extract
+  const chunks = chunkDocument(doc.original_text);
+  const chunkResults = [];
+  for (const chunk of chunks) {
+    const result = await extract(client, chunk, docType);
+    chunkResults.push(result);
+  }
+  const extraction = chunkResults.length === 1 ? chunkResults[0] : mergeExtractions(chunkResults);
+
+  // 8. Store extraction
+  const { rows: extRows } = await pool.query<{ id: string }>(
+    `INSERT INTO extractions (document_id, document_type_id, schema_version, extracted_data, confidence, field_confidences, extraction_notes, field_provenance)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+     RETURNING id`,
+    [
+      doc.id,
+      docType.id,
+      docType.version,
+      JSON.stringify(extraction.fields),
+      classification.confidence,
+      JSON.stringify(extraction.field_confidences),
+      extraction.extraction_notes || null,
+      extraction.field_provenance ? JSON.stringify(extraction.field_provenance) : null,
+    ],
+  );
+  const extractionId = extRows[0].id;
+
+  // 9. Store extracted fields
+  for (const [fieldName, fieldValue] of Object.entries(extraction.fields)) {
+    const fieldDef = docType.extraction_schema.fields.find((f) => f.name === fieldName);
+    await pool.query(
+      `INSERT INTO extracted_fields (extraction_id, document_id, field_name, field_value, field_type, confidence, source_snippet)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [
+        extractionId,
+        doc.id,
+        fieldName,
+        fieldValue != null ? JSON.stringify(fieldValue) : null,
+        fieldDef?.type ?? 'string',
+        extraction.field_confidences[fieldName] ?? null,
+        extraction.field_provenance?.[fieldName]?.text_snippet ?? null,
+      ],
+    );
+  }
+
+  // 10. Update document status
+  await pool.query(
+    `UPDATE documents SET status = $1, updated_at = NOW() WHERE id = $2`,
+    ['extracted', doc.id],
+  );
+}
+
+export function createWorker(pool: Pool, options: WorkerOptions & { aiClient?: AIClient } = {}): Worker {
   const pollIntervalMs = options.pollIntervalMs ?? 2000;
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -73,8 +182,9 @@ export function createWorker(pool: Pool, options: WorkerOptions = {}): Worker {
     if (!job) return;
 
     try {
-      // Pipeline processing will be wired in Phase 4
-      // For now, just complete the job
+      if (options.aiClient) {
+        await processDocument(pool, options.aiClient, job.document_id);
+      }
       await completeJob(job.id);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);

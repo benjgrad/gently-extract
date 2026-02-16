@@ -3,6 +3,7 @@ import { config } from './config';
 import { pool } from './db/pool';
 import { app } from './app';
 import { createWorker } from './services/worker';
+import { createAIClient } from './ai/client';
 
 // Make pool available to routes via app.locals
 app.locals.pool = pool;
@@ -13,7 +14,8 @@ app.listen(port, () => {
 });
 
 // Start worker polling loop alongside server
-const worker = createWorker(pool);
+const aiClient = createAIClient(config.openaiApiKey);
+const worker = createWorker(pool, { aiClient });
 worker.start();
 console.log('Worker polling started');
 
