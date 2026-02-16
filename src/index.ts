@@ -2,6 +2,7 @@
 import { config } from './config';
 import { pool } from './db/pool';
 import { app } from './app';
+import { createWorker } from './services/worker';
 
 // Make pool available to routes via app.locals
 app.locals.pool = pool;
@@ -9,4 +10,17 @@ app.locals.pool = pool;
 const port = config.port;
 app.listen(port, () => {
   console.log(`Server running on port ${port}`);
+});
+
+// Start worker polling loop alongside server
+const worker = createWorker(pool);
+worker.start();
+console.log('Worker polling started');
+
+// Graceful shutdown
+process.on('SIGINT', async () => {
+  console.log('Shutting down...');
+  await worker.stop();
+  await pool.end();
+  process.exit(0);
 });
