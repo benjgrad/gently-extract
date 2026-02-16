@@ -5,6 +5,7 @@ import { errorHandler } from './middleware/error-handler';
 import healthRouter from './routes/health';
 import schemaRouter from './routes/schemas';
 import documentRouter from './routes/documents';
+import searchRouter from './routes/search';
 
 export const app = express();
 
@@ -15,6 +16,7 @@ app.use(requestId);
 app.use('/api/health', healthRouter);
 app.use('/api/schemas', schemaRouter);
 app.use('/api/documents', documentRouter);
+app.use('/api/search', searchRouter);
 
 // Error handling
 app.use(errorHandler);
