@@ -6,6 +6,7 @@ import healthRouter from './routes/health';
 import schemaRouter from './routes/schemas';
 import documentRouter from './routes/documents';
 import searchRouter from './routes/search';
+import extractionsRouter from './routes/extractions';
 
 export const app = express();
 
@@ -17,6 +18,7 @@ app.use('/api/health', healthRouter);
 app.use('/api/schemas', schemaRouter);
 app.use('/api/documents', documentRouter);
 app.use('/api/search', searchRouter);
+app.use('/api/extractions', extractionsRouter);
 
 // Error handling
 app.use(errorHandler);
