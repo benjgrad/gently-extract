@@ -1,0 +1,33 @@
+PURCHASE ORDER #PO-2024-0042
+Date: January 10, 2024
+Requisition: REQ-2024-089
+
+From: Widget Corp
+      456 Commerce Blvd
+      Chicago, IL 60601
+
+Vendor: Acme Supplies Inc.
+        123 Industrial Way
+        Springfield, IL 62701
+
+Ship To: Widget Corp Warehouse
+         789 Distribution Dr
+         Gary, IN 46402
+         Attn: Receiving Dept
+
+Deliver By: January 31, 2024
+
+Item          Qty    Unit Price  Total
+-----------------------------------------
+Office Chairs  10    $249.99    $2,499.90
+Standing Desks  5    $599.99    $2,999.95
+Monitor Arms   15     $89.99   $1,349.85
+
+Order Total: $6,849.70
+
+Notes:
+- All items must meet ANSI/BIFMA X5.1 standards
+- Include packing list with each shipment
+- Contact purchasing@widgetcorp.com for delivery scheduling
+
+Authorized By: Jane Smith, Procurement Manager

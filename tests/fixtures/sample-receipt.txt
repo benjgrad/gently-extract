@@ -1,0 +1,24 @@
+RECEIPT
+Transaction #TXN-2024-1158
+Date: January 20, 2024
+
+Store: Office Depot #4521
+       100 Retail Plaza
+       Naperville, IL 60540
+
+Items Purchased:
+  Printer Paper (5 reams)     $34.95
+  Ink Cartridge - Black       $29.99
+  Ink Cartridge - Color       $34.99
+  USB Flash Drive 64GB         $9.99
+  Sticky Notes (12-pack)       $7.49
+
+Subtotal:  $117.41
+Tax (7.5%):  $8.81
+Total:     $126.22
+
+Payment: Visa ending in 4242
+Auth Code: 847291
+
+Thank you for your purchase!
+Returns accepted within 30 days with receipt.

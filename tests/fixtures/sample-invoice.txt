@@ -1,0 +1,24 @@
+INVOICE #INV-2024-001
+Date: January 15, 2024
+
+From: Acme Supplies Inc.
+      123 Industrial Way
+      Springfield, IL 62701
+
+Bill To: Widget Corp
+         456 Commerce Blvd
+         Chicago, IL 60601
+
+Item          Qty    Price    Amount
+-----------------------------------------
+Office Chairs  10   $249.99  $2,499.90
+Standing Desks  5   $599.99  $2,999.95
+Monitor Arms   15    $89.99  $1,349.85
+
+Subtotal: $6,849.70
+Tax (8%): $547.98
+Shipping: $150.00
+Total Due: $7,547.68
+
+Payment Terms: Net 30
+Due Date: February 14, 2024
