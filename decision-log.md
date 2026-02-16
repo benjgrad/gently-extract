@@ -169,3 +169,16 @@ Decisions made during planning and execution of the Gently take-home (Schema-Dri
 **Why lightweight**: Section count and table detection can be done with simple text analysis (split on double newlines, detect aligned columns). Enriches the classification prompt ("this document has 4 sections and contains tables") without requiring layout parsing. Shows the pattern without over-engineering.
 
 **Mitigation**: Note in README that a production system would build a full document model for PDF/image inputs, and that the profiling step is the natural extension point.
+
+---
+
+## D013: Copy skills into project instead of referencing ~/clawd/
+
+**Decision**: Copy essential skill files into `.claude/skills/` within the project.
+
+**Alternatives considered**:
+- Reference `~/clawd/skills/` path: Simpler, no duplication. But requires the clawd directory to exist on any machine that uses this project.
+
+**Why copy**: Makes the project self-contained. Skills travel with the repo. Any Claude session in this project has access to the full development workflow without external dependencies.
+
+**Tradeoff**: Duplicated skill files. Skills won't auto-update if the source evolves. Acceptable for a take-home with a fixed timeline.
