@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { Pool } from 'pg';
-import { ingest } from '../services/ingestion';
+import { ingest, toIngestionResponse } from '../services/ingestion';
+import { Document } from '../types';
 
 const router = Router();
 
@@ -19,20 +20,13 @@ router.post('/', async (req: Request, res: Response) => {
     }
 
     const result = await ingest(pool, { text, source_filename });
+    const response = toIngestionResponse(result);
 
     if (result.is_duplicate) {
-      return res.status(200).json({
-        id: result.doc.id,
-        status: result.doc.status,
-        is_duplicate: true,
-      });
+      return res.status(200).json(response);
     }
 
-    return res.status(202).json({
-      id: result.doc.id,
-      status: result.doc.status,
-      is_duplicate: false,
-    });
+    return res.status(202).json(response);
   } catch (err) {
     console.error('Error ingesting document:', err);
     res.status(500).json({ error: 'Internal server error' });
@@ -83,7 +77,7 @@ router.get('/:id', async (req: Request, res: Response) => {
   try {
     const pool = getPool(req);
 
-    const { rows: docs } = await pool.query(
+    const { rows: docs } = await pool.query<Document>(
       `SELECT * FROM documents WHERE id = $1`,
       [req.params.id]
     );
