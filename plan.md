@@ -25,7 +25,8 @@ gently-extract/
   docker-compose.yml              # Postgres 16 + pgvector
 
   src/
-    index.ts                       # Express entry point
+    app.ts                         # Express setup (exported for tests)
+    index.ts                       # Server startup + worker (not imported by tests)
     config.ts                      # Typed env config
 
     db/
@@ -249,7 +250,7 @@ CREATE TABLE extractions (
 );
 CREATE INDEX ON extractions(document_id);
 CREATE INDEX ON extractions(document_type_id);
-CREATE INDEX ON extractions USING ivfflat (embedding vector_cosine_ops) WITH (lists = 100);
+CREATE INDEX ON extractions USING hnsw (embedding vector_cosine_ops);
 ```
 
 ### `extracted_fields` (denormalized for fast structured queries)

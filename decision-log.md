@@ -182,3 +182,57 @@ Decisions made during planning and execution of the Gently take-home (Schema-Dri
 **Why copy**: Makes the project self-contained. Skills travel with the repo. Any Claude session in this project has access to the full development workflow without external dependencies.
 
 **Tradeoff**: Duplicated skill files. Skills won't auto-update if the source evolves. Acceptable for a take-home with a fixed timeline.
+
+---
+
+## D014: HNSW over IVFFlat for pgvector index
+
+**Decision**: Use HNSW index for the `extractions.embedding` vector column.
+
+**Alternatives considered**:
+- IVFFlat with `lists = 100`: Original plan. Requires data to compute centroids — creating on an empty table (during migration) produces a useless index. Would need post-data index creation.
+
+**Why HNSW**: Works on empty tables (no training step). Better query performance for the dataset sizes in a take-home. Current pgvector recommendation for most workloads. Simpler to maintain.
+
+**Tradeoff**: HNSW uses more memory than IVFFlat and has slower inserts. Negligible at take-home scale.
+
+---
+
+## D015: Separate app.ts from index.ts for testability
+
+**Decision**: Express app setup lives in `src/app.ts` (exported for tests). Server startup + config/pool loading lives in `src/index.ts` (never imported by tests).
+
+**Alternatives considered**:
+- Single `index.ts` with `require.main` guard: Original plan. Tests still trigger config loading at import time, failing without env vars.
+- Mock env vars in Jest setup: Quick fix but masks a real coupling problem.
+- Dependency injection via factory function: More flexible but over-engineered for this project.
+
+**Why separate files**: Clean separation of concerns. Tests never touch config or database pool. Route handlers receive dependencies via `app.locals` rather than module-level imports. Standard Express pattern.
+
+**Tradeoff**: Two files instead of one. Route handlers access pool via `req.app.locals.pool` which is slightly less ergonomic than direct import.
+
+---
+
+## D016: Drop @/ path aliases, use relative imports
+
+**Decision**: Use relative imports (`../../services/ingestion`) throughout the project. No `@/` path aliases.
+
+**Alternatives considered**:
+- `@/` alias with `tsconfig-paths` + Jest `moduleNameMapper`: Nicer import paths. But requires aligning TypeScript paths config, Jest module mapper, AND a runtime resolver (`tsconfig-paths`). Three configurations to keep in sync.
+
+**Why relative**: Zero configuration. Works identically in TypeScript, Jest, and ts-node. For a project with ~20 source files, the relative paths are manageable. Eliminates a class of "module not found" bugs.
+
+**Tradeoff**: Deeper relative paths like `../../../db/pool` are less readable. Acceptable at this project's scale.
+
+---
+
+## D017: crypto.randomUUID() over uuid package
+
+**Decision**: Use Node.js built-in `crypto.randomUUID()` for request IDs instead of the `uuid` npm package.
+
+**Alternatives considered**:
+- `uuid` package: Well-known, widely used. But adds a dependency for a single call site.
+
+**Why built-in**: Node.js 18+ includes `crypto.randomUUID()`. One fewer dependency. Postgres handles all database UUIDs via `gen_random_uuid()`, so the only application-level UUID need is request IDs.
+
+**Tradeoff**: None meaningful. `crypto.randomUUID()` produces the same UUIDv4 output.

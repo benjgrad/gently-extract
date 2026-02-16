@@ -41,7 +41,6 @@
     "pg": "^8.11.3",
     "pgvector": "^0.2.0",
     "openai": "^4.28.0",
-    "uuid": "^9.0.0",
     "dotenv": "^16.4.1"
   },
   "devDependencies": {
@@ -49,7 +48,6 @@
     "@types/jest": "^29.5.11",
     "@types/node": "^20.11.5",
     "@types/pg": "^8.10.9",
-    "@types/uuid": "^9.0.7",
     "jest": "^29.7.0",
     "ts-jest": "^29.1.1",
     "ts-node": "^10.9.2",
@@ -117,10 +115,7 @@ const config: Config = {
   testEnvironment: 'node',
   roots: ['<rootDir>/tests'],
   testMatch: ['**/*.test.ts'],
-  moduleNameMapper: {
-    '^@/(.*)$': '<rootDir>/src/$1',
-  },
-  setupFilesAfterSetup: [],
+  setupFilesAfterEnv: [],
   collectCoverageFrom: [
     'src/**/*.ts',
     '!src/index.ts',
@@ -167,8 +162,6 @@ git commit -m "chore: configure Jest with TypeScript"
 **Step 1: Create docker-compose.yml**
 
 ```yaml
-version: '3.8'
-
 services:
   postgres:
     image: pgvector/pgvector:pg16
@@ -426,11 +419,15 @@ git commit -m "feat: add database pool, migration runner, and schema"
 ### Task 1.6: Express Skeleton + Health Route
 
 **Files:**
-- Create: `src/index.ts`
+- Create: `src/app.ts` (Express setup — exported for tests)
+- Create: `src/index.ts` (server startup + worker — not imported by tests)
 - Create: `src/routes/health.ts`
 - Create: `src/middleware/error-handler.ts`
 - Create: `src/middleware/request-id.ts`
 - Test: `tests/unit/health.test.ts`
+
+> **IMPORTANT:** `app.ts` and `index.ts` are separate to avoid eager config/pool loading in tests.
+> Tests import from `app.ts`. Only `index.ts` imports `config.ts` and `db/pool.ts`.
 
 **Step 1: Write the failing test**
 
@@ -438,7 +435,7 @@ git commit -m "feat: add database pool, migration runner, and schema"
 // tests/unit/health.test.ts
 import request from 'supertest';
 // Will need: npm install supertest @types/supertest --save-dev
-import { app } from '../../src/index';
+import { app } from '../../src/app';
 
 describe('GET /api/health', () => {
   it('returns 200 with status ok', async () => {
@@ -468,10 +465,10 @@ Run: `npm install supertest @types/supertest --save-dev`
 ```typescript
 // src/middleware/request-id.ts
 import { Request, Response, NextFunction } from 'express';
-import { v4 as uuidv4 } from 'uuid';
+import crypto from 'crypto';
 
 export function requestId(req: Request, res: Response, next: NextFunction) {
-  const id = (req.headers['x-request-id'] as string) || uuidv4();
+  const id = (req.headers['x-request-id'] as string) || crypto.randomUUID();
   res.setHeader('x-request-id', id);
   (req as any).requestId = id;
   next();
@@ -495,29 +492,37 @@ export function errorHandler(err: Error, req: Request, res: Response, next: Next
 
 **Step 6: Create health route**
 
+The health route should NOT eagerly import the db pool. Accept it as a dependency or
+check availability at request time so the app module can be imported without a live database.
+
 ```typescript
 // src/routes/health.ts
 import { Router } from 'express';
-import { pool } from '../db/pool';
 
 const router = Router();
 
 router.get('/', async (req, res) => {
-  try {
-    await pool.query('SELECT 1');
+  // Pool is attached to app at startup in index.ts; tests don't need it
+  const pool = (req.app as any).locals?.pool;
+  if (pool) {
+    try {
+      await pool.query('SELECT 1');
+      res.json({ status: 'ok', timestamp: new Date().toISOString() });
+    } catch (err) {
+      res.status(503).json({ status: 'unhealthy', error: 'Database unreachable' });
+    }
+  } else {
     res.json({ status: 'ok', timestamp: new Date().toISOString() });
-  } catch (err) {
-    res.status(503).json({ status: 'unhealthy', error: 'Database unreachable' });
   }
 });
 
 export default router;
 ```
 
-**Step 7: Create Express app**
+**Step 7: Create Express app (src/app.ts)**
 
 ```typescript
-// src/index.ts
+// src/app.ts — Express setup. Exported for tests. Does NOT import config or pool.
 import express from 'express';
 import { requestId } from './middleware/request-id';
 import { errorHandler } from './middleware/error-handler';
@@ -533,30 +538,39 @@ app.use('/api/health', healthRouter);
 
 // Error handling
 app.use(errorHandler);
-
-// Start server only when run directly (not imported for tests)
-if (require.main === module) {
-  const port = parseInt(process.env.PORT || '3000', 10);
-  app.listen(port, () => {
-    console.log(`Server running on port ${port}`);
-  });
-}
 ```
 
-**Step 8: Run tests**
+**Step 8: Create server entry point (src/index.ts)**
+
+```typescript
+// src/index.ts — Server startup. Imports config and pool. NOT imported by tests.
+import { config } from './config';
+import { pool } from './db/pool';
+import { app } from './app';
+
+// Make pool available to routes via app.locals
+app.locals.pool = pool;
+
+const port = config.port;
+app.listen(port, () => {
+  console.log(`Server running on port ${port}`);
+});
+```
+
+**Step 9: Run tests**
 
 Run: `npm test -- tests/unit/health.test.ts`
-Expected: 2 tests passing
+Expected: 2 tests passing (no config/pool errors because tests import from app.ts)
 
-**Step 9: Verify build**
+**Step 10: Verify build**
 
 Run: `npm run build`
 Expected: Compiles to `dist/` with no errors
 
-**Step 10: Commit**
+**Step 11: Commit**
 
 ```bash
-git add src/index.ts src/routes/health.ts src/middleware/ tests/unit/health.test.ts package.json package-lock.json
+git add src/app.ts src/index.ts src/routes/health.ts src/middleware/ tests/unit/health.test.ts package.json package-lock.json
 git commit -m "feat: add Express skeleton with health route and middleware"
 ```
 
@@ -722,6 +736,85 @@ Expected: Compiles cleanly
 ```bash
 git add src/types/index.ts
 git commit -m "feat: add shared TypeScript type definitions"
+```
+
+---
+
+### Task 1.8: Test Infrastructure
+
+**Files:**
+- Create: `tests/helpers/test-db.ts`
+- Create: `tests/helpers/setup.ts`
+
+> **Why here:** Phase 2 tests need a test database. This must exist before Task 2.1.
+
+**Step 1: Create Jest setup file for env vars**
+
+```typescript
+// tests/helpers/setup.ts
+// Set test environment variables BEFORE any module imports config
+process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgresql://gently:gently_dev@localhost:5432/gently_extract_test';
+process.env.OPENAI_API_KEY = process.env.OPENAI_API_KEY || 'sk-test-key-not-real';
+```
+
+**Step 2: Create test-db.ts helper**
+
+```typescript
+// tests/helpers/test-db.ts
+import { Pool } from 'pg';
+
+const TEST_DB_URL = process.env.DATABASE_URL || 'postgresql://gently:gently_dev@localhost:5432/gently_extract_test';
+
+let pool: Pool;
+
+export function getTestPool(): Pool {
+  if (!pool) {
+    pool = new Pool({ connectionString: TEST_DB_URL });
+  }
+  return pool;
+}
+
+export async function resetTestDb(): Promise<void> {
+  const p = getTestPool();
+  await p.query('BEGIN');
+  // Truncate all tables in reverse dependency order
+  await p.query(`
+    TRUNCATE extracted_fields, extractions, extraction_queue, documents,
+             document_type_examples, document_types CASCADE
+  `);
+  await p.query('COMMIT');
+}
+
+export async function closeTestDb(): Promise<void> {
+  if (pool) {
+    await pool.end();
+  }
+}
+```
+
+**Step 3: Update jest.config.ts to use setup file**
+
+Add to `setupFilesAfterEnv`:
+
+```typescript
+setupFilesAfterEnv: ['<rootDir>/tests/helpers/setup.ts'],
+```
+
+**Step 4: Create test database**
+
+Run: `docker compose exec postgres psql -U gently -c "CREATE DATABASE gently_extract_test"`
+Run: `DATABASE_URL=postgresql://gently:gently_dev@localhost:5432/gently_extract_test npm run migrate`
+
+**Step 5: Verify tests still pass**
+
+Run: `npm test`
+Expected: Smoke test + health test still passing
+
+**Step 6: Commit**
+
+```bash
+git add tests/helpers/setup.ts tests/helpers/test-db.ts jest.config.ts
+git commit -m "chore: add test database helper and Jest environment setup"
 ```
 
 ---
@@ -964,6 +1057,7 @@ git commit -m "feat: add document profiler for section and table detection"
 
 **Files:**
 - Create: `src/services/worker.ts`
+- Modify: `src/index.ts` (start worker alongside server)
 - Test: `tests/unit/worker.test.ts`
 
 **Step 1: Write failing tests**
@@ -974,6 +1068,7 @@ Test cases:
 3. Marks job as processing with started_at timestamp
 4. Increments attempts counter
 5. Handles job failure (resets to pending if attempts < max, marks failed if exhausted)
+6. `stop()` prevents claiming new jobs (graceful shutdown)
 
 **Step 2-4: RED → GREEN cycle**
 
@@ -982,12 +1077,35 @@ Worker should expose:
 - `completeJob(jobId: string): Promise<void>`
 - `failJob(jobId: string, error: string): Promise<void>`
 - `start(): void` (polling loop)
-- `stop(): void`
+- `stop(): Promise<void>` (graceful shutdown — waits for current job to finish)
 
-**Step 5: Commit**
+**Step 5: Wire worker into index.ts**
+
+Start the worker polling loop from `src/index.ts` alongside the server:
+
+```typescript
+// src/index.ts — add after app.listen()
+import { createWorker } from './services/worker';
+
+const worker = createWorker(pool);
+worker.start();
+
+// Graceful shutdown
+process.on('SIGINT', async () => {
+  console.log('Shutting down...');
+  await worker.stop();
+  await pool.end();
+  process.exit(0);
+});
+```
+
+This keeps `npm run dev` simple (one process for both server + worker). The worker
+takes a pool instance as a dependency (not a module-level import) for testability.
+
+**Step 6: Commit**
 
 ```bash
-git add src/services/worker.ts tests/unit/worker.test.ts
+git add src/services/worker.ts src/index.ts tests/unit/worker.test.ts
 git commit -m "feat: add worker with FOR UPDATE SKIP LOCKED job claiming"
 ```
 
@@ -1444,12 +1562,45 @@ git commit -m "chore: final verification and cleanup"
 
 | Phase | Tasks | Est. Commits | Execution |
 |-------|-------|-------------|-----------|
-| 1: Infrastructure | 7 | 7 | subagent-driven-development |
+| 1: Infrastructure | 8 | 8 | subagent-driven-development |
 | 2: Schema Registry | 4 | 4 | subagent-driven-development |
 | 3: Ingestion Pipeline | 4 | 4 | executing-plans |
 | 4: AI Pipeline | 5 | 5 | executing-plans |
 | 5: Search & Query | 5 | 5 | executing-plans |
 | 6: Polish | 4 | 4 | subagent-driven-development |
-| **Total** | **29** | **29** | |
+| **Total** | **30** | **30** | |
 
 Each task follows strict RED → GREEN → REFACTOR → COMMIT.
+
+---
+
+## Amendments from Review (2026-02-16)
+
+Changes applied to this plan after review analysis:
+
+1. **B1 Fixed:** `setupFilesAfterSetup` → `setupFilesAfterEnv` (Task 1.2)
+2. **B2 Fixed:** IVFFlat → HNSW index in plan.md schema
+3. **B3 Fixed:** Task 1.6 now creates `app.ts` (testable) + `index.ts` (server startup). Tests import from `app.ts` to avoid eager config/pool loading. Health route accepts pool via `app.locals` instead of module import.
+4. **S1 Fixed:** Added Task 1.8 (Test Infrastructure) with `test-db.ts` helper and Jest setup file, before Phase 2 needs them.
+5. **S2 Fixed:** Task 3.4 now wires worker into `index.ts` with graceful SIGINT shutdown.
+6. **A3 Applied:** Removed `@/` path alias from Jest config (relative imports for this project size).
+7. **M1 Applied:** Removed deprecated `version: '3.8'` from docker-compose.yml.
+8. **M4 Applied:** Dropped `uuid`/`@types/uuid` dependency; using `crypto.randomUUID()` (built into Node.js 18+).
+
+### Unclassified Document Behavior (to decide during implementation)
+
+When classification confidence < threshold, the worker should:
+- Set `document_type_id = NULL`, `classification_confidence` to the actual value, `classification_reasoning` to LLM reasoning
+- Set `status = 'classified'` (classification completed, just didn't match)
+- **Skip extraction** (no type = no schema to extract against)
+- Log in `extraction_notes` on the queue job: "Classification below threshold, extraction skipped"
+- Mark queue job as `completed` (not `failed` — it processed successfully, just found no match)
+
+This lets users query `GET /api/documents?status=classified&type=null` to find unclassified docs for human review. Decision log entry D014 to be added during implementation.
+
+### Embedding Content (to specify in Task 5.1)
+
+The embedding should combine original document text with extracted field values for best semantic search quality. Specifically:
+- Take first ~500 tokens of original text (for document-level similarity)
+- Append key extracted field values as "field: value" pairs
+- Embed the concatenation with text-embedding-3-small
