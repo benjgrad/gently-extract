@@ -236,3 +236,30 @@ Decisions made during planning and execution of the Gently take-home (Schema-Dri
 **Why built-in**: Node.js 18+ includes `crypto.randomUUID()`. One fewer dependency. Postgres handles all database UUIDs via `gen_random_uuid()`, so the only application-level UUID need is request IDs.
 
 **Tradeoff**: None meaningful. `crypto.randomUUID()` produces the same UUIDv4 output.
+
+---
+
+## D018: Merge route-wiring commits into feature commits
+
+**Decision**: Wire routes to `app.ts` in the same commit that creates them, rather than separate "wire routes" commits.
+
+**Alternatives considered**:
+- Separate wiring commits (Task 2.4, Task 5.5 in original plan): More atomic. But a 1-line `app.use()` change doesn't justify its own commit — it's not independently meaningful.
+
+**Why merge**: A route that exists but isn't registered is useless. The "add schema routes" commit should produce a working feature, not a dead module. Keeps the commit history meaningful for the reviewer who reads it linearly.
+
+**Tradeoff**: Slightly larger commits. Acceptable — the reviewer sees "feat: add schema CRUD" and expects it to be fully wired.
+
+---
+
+## D019: Test database via separate Postgres database (not transactions)
+
+**Decision**: Tests run against a separate `gently_extract_test` database, with TRUNCATE between tests.
+
+**Alternatives considered**:
+- Wrap each test in a transaction and ROLLBACK: Faster, no real writes. But can't test transaction-dependent features (like ON CONFLICT dedup) and doesn't match production behavior.
+- Shared dev database with test prefix tables: Fragile, pollutes dev data.
+
+**Why separate database**: Clean isolation. Tests can exercise real INSERT/UPDATE/DELETE including constraint behavior. TRUNCATE CASCADE is fast enough for a test suite this size.
+
+**Tradeoff**: Requires creating the test database and running migrations against it. One-time setup cost.
