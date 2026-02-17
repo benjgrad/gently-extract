@@ -5,6 +5,7 @@ interface FieldDef {
   type: string;
   required: boolean;
   description: string;
+  items?: { fields: FieldDef[] };
 }
 
 interface DocumentType {
@@ -45,6 +46,12 @@ const label: React.CSSProperties = {
   fontWeight: 600,
   marginBottom: 4,
   marginTop: 12,
+};
+
+const hint: React.CSSProperties = {
+  fontSize: 11,
+  color: '#888',
+  marginBottom: 4,
 };
 
 const btn: React.CSSProperties = {
@@ -111,7 +118,53 @@ export default function SchemaBuilder() {
   };
 
   const updateField = (idx: number, key: keyof FieldDef, value: string | boolean) => {
-    setFields(fields.map((f, i) => i === idx ? { ...f, [key]: value } : f));
+    setFields(fields.map((f, i) => {
+      if (i !== idx) return f;
+      const updated = { ...f, [key]: value };
+      if (key === 'type' && value === 'array' && !f.items) {
+        updated.items = { fields: [{ name: '', type: 'string', required: true, description: '' }] };
+      }
+      if (key === 'type' && value !== 'array') {
+        delete updated.items;
+      }
+      return updated;
+    }));
+  };
+
+  const addSubField = (fieldIdx: number) => {
+    setFields(fields.map((f, i) => {
+      if (i !== fieldIdx) return f;
+      return {
+        ...f,
+        items: {
+          fields: [...(f.items?.fields || []), { name: '', type: 'string', required: false, description: '' }],
+        },
+      };
+    }));
+  };
+
+  const removeSubField = (fieldIdx: number, subIdx: number) => {
+    setFields(fields.map((f, i) => {
+      if (i !== fieldIdx || !f.items) return f;
+      return {
+        ...f,
+        items: { fields: f.items.fields.filter((_, si) => si !== subIdx) },
+      };
+    }));
+  };
+
+  const updateSubField = (fieldIdx: number, subIdx: number, key: keyof FieldDef, value: string | boolean) => {
+    setFields(fields.map((f, i) => {
+      if (i !== fieldIdx || !f.items) return f;
+      return {
+        ...f,
+        items: {
+          fields: f.items.fields.map((sf, si) =>
+            si === subIdx ? { ...sf, [key]: value } : sf
+          ),
+        },
+      };
+    }));
   };
 
   const splitLines = (s: string): string[] =>
@@ -133,7 +186,22 @@ export default function SchemaBuilder() {
           expected_sections: splitLines(expectedSections),
         },
         extraction_schema: {
-          fields: fields.filter(f => f.name.trim()),
+          fields: fields
+            .filter(f => f.name.trim())
+            .map(f => {
+              const field: Record<string, unknown> = {
+                name: f.name.trim(),
+                type: f.type,
+                required: f.required,
+                description: f.description.trim(),
+              };
+              if (f.type === 'array' && f.items) {
+                field.items = {
+                  fields: f.items.fields.filter(sf => sf.name.trim()),
+                };
+              }
+              return field;
+            }),
         },
       };
 
@@ -165,6 +233,14 @@ export default function SchemaBuilder() {
     }
   };
 
+  const formatFieldLabel = (f: FieldDef): string => {
+    let text = `${f.name} (${f.type}${f.required ? ', req' : ''})`;
+    if (f.type === 'array' && f.items?.fields?.length) {
+      text += ` [${f.items.fields.map(sf => sf.name).join(', ')}]`;
+    }
+    return text;
+  };
+
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
@@ -185,51 +261,107 @@ export default function SchemaBuilder() {
           <h3 style={{ margin: '0 0 8px', fontSize: 16 }}>Create Document Type</h3>
 
           <span style={label}>Name</span>
-          <input style={input} value={name} onChange={e => setName(e.target.value)} placeholder="e.g. invoice" required />
+          <input style={input} value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Invoice, Purchase Order, Receipt" required />
 
           <span style={label}>Description</span>
-          <input style={input} value={description} onChange={e => setDescription(e.target.value)} placeholder="A bill from a vendor..." required />
+          <input style={input} value={description} onChange={e => setDescription(e.target.value)} placeholder="A bill issued by a vendor requesting payment for goods or services" required />
 
-          <span style={label}>Keywords (one per line)</span>
+          <span style={label}>Keywords</span>
+          <div style={hint}>
+            Words or phrases that strongly indicate this document type. One per line.
+            Use terms that appear frequently in this type but rarely in others.
+          </div>
           <textarea style={{ ...input, height: 60 }} value={keywords} onChange={e => setKeywords(e.target.value)}
-            placeholder={"invoice\nbill to\namount due"} />
+            placeholder={"invoice\nbill to\namount due\npayment terms\nremittance"} />
 
-          <span style={label}>Structural Patterns (one per line)</span>
+          <span style={label}>Structural Patterns</span>
+          <div style={hint}>
+            Describe the visual or structural layout that distinguishes this document type.
+            Think about what makes it look different from similar documents. One per line.
+          </div>
           <textarea style={{ ...input, height: 60 }} value={structuralPatterns} onChange={e => setStructuralPatterns(e.target.value)}
-            placeholder="Contains a table of line items" />
+            placeholder={"Contains a table of line items with quantities and prices\nHas vendor info and invoice number header\nIncludes payment terms and due date"} />
 
-          <span style={label}>Negative Indicators (one per line)</span>
+          <span style={label}>Negative Indicators</span>
+          <div style={hint}>
+            Words or patterns that mean this is NOT this document type, even if some keywords match.
+            Helps distinguish similar types (e.g., invoice vs. purchase order). One per line.
+          </div>
           <textarea style={{ ...input, height: 48 }} value={negativeIndicators} onChange={e => setNegativeIndicators(e.target.value)}
-            placeholder="purchase order" />
+            placeholder={"purchase order\nPO number\nship to address\nrequisition"} />
 
-          <span style={label}>Expected Sections (one per line)</span>
+          <span style={label}>Expected Sections</span>
+          <div style={hint}>
+            Logical sections this document type typically contains. Use short snake_case identifiers.
+            The AI checks whether the document has these sections during classification.
+          </div>
           <textarea style={{ ...input, height: 48 }} value={expectedSections} onChange={e => setExpectedSections(e.target.value)}
-            placeholder={"vendor_info\nline_items\ntotals"} />
+            placeholder={"vendor_info\nbilling_info\nline_items\ntotals\npayment_info"} />
 
           <div style={{ marginTop: 16, marginBottom: 8 }}>
             <span style={{ ...label, marginTop: 0 }}>Extraction Schema Fields</span>
+            <div style={hint}>
+              Define the fields to extract from documents of this type.
+              Use "array" for repeating items (e.g., line items on an invoice).
+            </div>
           </div>
 
           {fields.map((f, i) => (
-            <div key={i} style={{ display: 'flex', gap: 8, marginBottom: 6, alignItems: 'center' }}>
-              <input style={{ ...input, flex: 2 }} placeholder="Field name" value={f.name}
-                onChange={e => updateField(i, 'name', e.target.value)} />
-              <select style={{ ...input, flex: 1 }} value={f.type}
-                onChange={e => updateField(i, 'type', e.target.value)}>
-                <option value="string">string</option>
-                <option value="number">number</option>
-                <option value="date">date</option>
-                <option value="boolean">boolean</option>
-                <option value="array">array</option>
-              </select>
-              <label style={{ fontSize: 12, whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 4 }}>
-                <input type="checkbox" checked={f.required}
-                  onChange={e => updateField(i, 'required', e.target.checked)} />
-                Req
-              </label>
-              <input style={{ ...input, flex: 3 }} placeholder="Description" value={f.description}
-                onChange={e => updateField(i, 'description', e.target.value)} />
-              <button type="button" style={btnDanger} onClick={() => removeField(i)}>X</button>
+            <div key={i}>
+              <div style={{ display: 'flex', gap: 8, marginBottom: 6, alignItems: 'center' }}>
+                <input style={{ ...input, flex: 2 }} placeholder="Field name" value={f.name}
+                  onChange={e => updateField(i, 'name', e.target.value)} />
+                <select style={{ ...input, flex: 1 }} value={f.type}
+                  onChange={e => updateField(i, 'type', e.target.value)}>
+                  <option value="string">string</option>
+                  <option value="number">number</option>
+                  <option value="date">date</option>
+                  <option value="boolean">boolean</option>
+                  <option value="array">array</option>
+                </select>
+                <label style={{ fontSize: 12, whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <input type="checkbox" checked={f.required}
+                    onChange={e => updateField(i, 'required', e.target.checked)} />
+                  Req
+                </label>
+                <input style={{ ...input, flex: 3 }} placeholder="Description" value={f.description}
+                  onChange={e => updateField(i, 'description', e.target.value)} />
+                <button type="button" style={btnDanger} onClick={() => removeField(i)}>X</button>
+              </div>
+
+              {f.type === 'array' && (
+                <div style={{ marginLeft: 32, marginBottom: 8, padding: 12, background: '#f0f4ff', borderRadius: 4, borderLeft: '3px solid #2563eb' }}>
+                  <span style={{ fontSize: 12, fontWeight: 600, color: '#1e40af' }}>
+                    Array item fields:
+                  </span>
+                  {(f.items?.fields || []).map((sf, si) => (
+                    <div key={si} style={{ display: 'flex', gap: 8, marginTop: 6, alignItems: 'center' }}>
+                      <input style={{ ...input, flex: 2 }} placeholder="Sub-field name"
+                        value={sf.name}
+                        onChange={e => updateSubField(i, si, 'name', e.target.value)} />
+                      <select style={{ ...input, flex: 1 }} value={sf.type}
+                        onChange={e => updateSubField(i, si, 'type', e.target.value)}>
+                        <option value="string">string</option>
+                        <option value="number">number</option>
+                        <option value="date">date</option>
+                        <option value="boolean">boolean</option>
+                      </select>
+                      <label style={{ fontSize: 12, whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 4 }}>
+                        <input type="checkbox" checked={sf.required}
+                          onChange={e => updateSubField(i, si, 'required', e.target.checked)} />
+                        Req
+                      </label>
+                      <input style={{ ...input, flex: 3 }} placeholder="Description"
+                        value={sf.description}
+                        onChange={e => updateSubField(i, si, 'description', e.target.value)} />
+                      <button type="button" style={btnDanger} onClick={() => removeSubField(i, si)}>X</button>
+                    </div>
+                  ))}
+                  <button type="button" style={{ ...btnSmall, marginTop: 6 }} onClick={() => addSubField(i)}>
+                    + Sub-field
+                  </button>
+                </div>
+              )}
             </div>
           ))}
 
@@ -266,9 +398,7 @@ export default function SchemaBuilder() {
             <div>
               <span style={{ fontSize: 12, fontWeight: 600 }}>Fields: </span>
               <span style={{ fontSize: 12, color: '#555' }}>
-                {s.extraction_schema?.fields?.map(f =>
-                  `${f.name} (${f.type}${f.required ? ', req' : ''})`
-                ).join(', ') || 'none'}
+                {s.extraction_schema?.fields?.map(f => formatFieldLabel(f)).join(', ') || 'none'}
               </span>
             </div>
 
