@@ -26,8 +26,20 @@ router.get('/', async (req: Request, res: Response) => {
     conditions.push(`dt.name ILIKE $${params.length + 1}`);
     params.push(type);
 
-    conditions.push(`ef.field_name = $${params.length + 1}`);
-    params.push(field);
+    // Dotted field names without numeric indices use LIKE for wildcard array queries
+    // e.g., "line_items.description" → LIKE 'line_items.%.description'
+    // Fully-qualified paths with indices use exact match
+    // e.g., "line_items.0.description" → = 'line_items.0.description'
+    const parts = field.split('.');
+    const hasNumericSegment = parts.some((p) => /^\d+$/.test(p));
+
+    if (parts.length > 1 && !hasNumericSegment) {
+      conditions.push(`ef.field_name LIKE $${params.length + 1}`);
+      params.push(parts.join('.%.'));
+    } else {
+      conditions.push(`ef.field_name = $${params.length + 1}`);
+      params.push(field);
+    }
 
     if (value !== undefined) {
       conditions.push(`ef.field_value ILIKE $${params.length + 1}`);

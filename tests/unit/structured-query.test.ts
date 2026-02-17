@@ -82,6 +82,67 @@ describe('GET /api/extractions', () => {
     expect(res.body.total).toBe(0);
   });
 
+  it('uses LIKE for wildcard array sub-field queries', async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [{ count: '1' }] });
+    mockQuery.mockResolvedValueOnce({
+      rows: [{
+        id: 'ef-1',
+        field_name: 'line_items.0.description',
+        field_value: '"Chair"',
+        field_type: 'string',
+      }],
+    });
+
+    const res = await request(app)
+      .get('/api/extractions?type=invoice&field=line_items.description&value=Chair');
+
+    expect(res.status).toBe(200);
+
+    // Should use LIKE with wildcard for the field name
+    const countSql = mockQuery.mock.calls[0][0];
+    expect(countSql).toContain('LIKE');
+    const countParams = mockQuery.mock.calls[0][1];
+    expect(countParams).toContain('line_items.%.description');
+  });
+
+  it('uses LIKE for deep wildcard array queries', async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [{ count: '0' }] });
+    mockQuery.mockResolvedValueOnce({ rows: [] });
+
+    const res = await request(app)
+      .get('/api/extractions?type=contract&field=clauses.sub_clauses.text&value=terminate');
+
+    expect(res.status).toBe(200);
+
+    const countSql = mockQuery.mock.calls[0][0];
+    expect(countSql).toContain('LIKE');
+    const countParams = mockQuery.mock.calls[0][1];
+    expect(countParams).toContain('clauses.%.sub_clauses.%.text');
+  });
+
+  it('uses exact match for fully-qualified dotted paths with indices', async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [{ count: '1' }] });
+    mockQuery.mockResolvedValueOnce({
+      rows: [{
+        id: 'ef-1',
+        field_name: 'line_items.0.description',
+        field_value: '"Chair"',
+      }],
+    });
+
+    const res = await request(app)
+      .get('/api/extractions?type=invoice&field=line_items.0.description&value=Chair');
+
+    expect(res.status).toBe(200);
+
+    // Should use exact match for field_name (= not LIKE)
+    const countSql = mockQuery.mock.calls[0][0];
+    expect(countSql).toContain('ef.field_name =');
+    expect(countSql).not.toContain('ef.field_name LIKE');
+    const countParams = mockQuery.mock.calls[0][1];
+    expect(countParams).toContain('line_items.0.description');
+  });
+
   it('returns 400 when required params missing', async () => {
     const res = await request(app).get('/api/extractions');
     expect(res.status).toBe(400);
