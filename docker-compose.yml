@@ -2,13 +2,39 @@ services:
   postgres:
     image: pgvector/pgvector:pg16
     ports:
-      - '5433:5432'
+      - '5434:5432'
     environment:
       POSTGRES_DB: gently_extract
       POSTGRES_USER: gently
       POSTGRES_PASSWORD: gently_dev
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gently -d gently_extract"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build: .
+    ports:
+      - '3002:3002'
+    environment:
+      DATABASE_URL: postgresql://gently:gently_dev@postgres:5432/gently_extract
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      PORT: '3002'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: >
+      sh -c "node dist/db/migrate.js && node dist/db/seed.js; node dist/index.js"
+
+  frontend:
+    build: ./client
+    ports:
+      - '5180:5180'
+    depends_on:
+      - backend
 
 volumes:
   pgdata:

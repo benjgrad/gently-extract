@@ -17,10 +17,12 @@ interface SearchResult {
 interface DocumentDetail {
   id: string;
   original_text: string;
+  source_filename: string | null;
   status: string;
   classification_confidence: number | null;
   classification_reasoning: string | null;
   word_count: number;
+  document_type_id: string | null;
   extractions: Array<{
     id: string;
     extracted_data: Record<string, unknown>;
@@ -134,8 +136,21 @@ export default function ExtractionViewer() {
         </button>
 
         <div style={card}>
-          <h3 style={{ margin: '0 0 12px', fontSize: 16 }}>Extraction Detail</h3>
-          <div style={{ fontSize: 12, color: '#888', marginBottom: 12 }}>Document ID: {selectedDoc.id}</div>
+          <h3 style={{ margin: '0 0 8px', fontSize: 16 }}>Extraction Detail</h3>
+          <div style={{ fontSize: 12, color: '#888', marginBottom: 4 }}>
+            Document: {selectedDoc.source_filename || selectedDoc.id}
+          </div>
+          <div style={{ fontSize: 12, color: '#888', marginBottom: 4 }}>
+            Status: {selectedDoc.status}
+            {selectedDoc.classification_confidence != null &&
+              ` | Classification: ${(selectedDoc.classification_confidence * 100).toFixed(0)}%`
+            }
+          </div>
+          {selectedDoc.classification_reasoning && (
+            <div style={{ fontSize: 12, color: '#555', marginBottom: 12 }}>
+              Reasoning: {selectedDoc.classification_reasoning}
+            </div>
+          )}
 
           {selectedDoc.extractions.length === 0 ? (
             <p style={{ color: '#888' }}>No extractions available for this document.</p>

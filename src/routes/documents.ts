@@ -105,6 +105,7 @@ router.get('/:id', async (req: Request, res: Response) => {
 router.post('/:id/reprocess', async (req: Request, res: Response) => {
   try {
     const pool = getPool(req);
+    const { instructions } = req.body || {};
 
     const { rows: docs } = await pool.query(
       `SELECT id FROM documents WHERE id = $1`,
@@ -114,6 +115,16 @@ router.post('/:id/reprocess', async (req: Request, res: Response) => {
     if (docs.length === 0) {
       return res.status(404).json({ error: 'Document not found' });
     }
+
+    // Clear stale extractions and extracted fields
+    await pool.query(
+      `DELETE FROM extracted_fields WHERE document_id = $1`,
+      [req.params.id]
+    );
+    await pool.query(
+      `DELETE FROM extractions WHERE document_id = $1`,
+      [req.params.id]
+    );
 
     // Delete existing queue entry and create a new pending one
     await pool.query(
@@ -126,10 +137,10 @@ router.post('/:id/reprocess', async (req: Request, res: Response) => {
       [req.params.id]
     );
 
-    // Reset document status to pending
+    // Reset document status and store review instructions
     await pool.query(
-      `UPDATE documents SET status = 'pending', updated_at = NOW() WHERE id = $1`,
-      [req.params.id]
+      `UPDATE documents SET status = 'pending', review_instructions = $1, updated_at = NOW() WHERE id = $2`,
+      [instructions || null, req.params.id]
     );
 
     res.status(202).json({ id: req.params.id, status: 'pending' });

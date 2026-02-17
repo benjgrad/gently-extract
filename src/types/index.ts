@@ -52,6 +52,7 @@ export interface Document {
   document_type_id: string | null;
   classification_confidence: number | null;
   classification_reasoning: string | null;
+  review_instructions: string | null;
   status: DocumentStatus;
   error_message: string | null;
   word_count: number;

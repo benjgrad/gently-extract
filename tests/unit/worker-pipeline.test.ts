@@ -7,7 +7,7 @@ import { ClassificationResult } from '../../src/services/classifier';
 // Mock the AI client
 const mockChatJSON = jest.fn();
 jest.mock('../../src/ai/client', () => ({
-  createAIClient: () => ({ chatJSON: mockChatJSON }),
+  createAIClient: () => ({ chatJSON: mockChatJSON, vision: jest.fn() }),
   estimateTokens: (text: string) => Math.ceil(text.length / 4),
 }));
 
@@ -25,6 +25,7 @@ const mockDocument: Document = {
   document_type_id: null,
   classification_confidence: null,
   classification_reasoning: null,
+  review_instructions: null,
   status: 'pending',
   error_message: null,
   word_count: 20,
@@ -156,6 +157,145 @@ describe('worker pipeline', () => {
     await expect(
       processDocument(pool, { chatJSON: mockChatJSON } as any, 'doc-1'),
     ).rejects.toThrow('OpenAI error');
+  });
+
+  it('passes review instructions through to classification and extraction', async () => {
+    const pool = createMockPool();
+    const query = pool.query as jest.Mock;
+
+    const docWithInstructions = {
+      ...mockDocument,
+      review_instructions: 'This is definitely an invoice from Acme',
+    };
+
+    // 1. Fetch document (with review instructions)
+    query.mockResolvedValueOnce({ rows: [docWithInstructions] });
+    // 2. Update profile
+    query.mockResolvedValueOnce({ rows: [] });
+    // 3. Fetch document types
+    query.mockResolvedValueOnce({ rows: [mockDocType] });
+    // 4. Fetch examples
+    query.mockResolvedValueOnce({ rows: [] });
+
+    // Mock classification response
+    mockChatJSON.mockResolvedValueOnce(
+      mockClassificationResponse({ document_type_id: 'type-invoice', confidence: 0.95 }),
+    );
+
+    // 5. Update classification
+    query.mockResolvedValueOnce({ rows: [] });
+    // 6. Fetch document type for extraction
+    query.mockResolvedValueOnce({ rows: [mockDocType] });
+
+    // Mock extraction response
+    mockChatJSON.mockResolvedValueOnce(
+      mockExtractionResponse({
+        fields: { invoice_number: 'INV-001', vendor_name: 'Acme Corp', total_amount: 50 },
+      }),
+    );
+
+    // 7. Insert extraction
+    query.mockResolvedValueOnce({ rows: [{ id: 'ext-1' }] });
+    // 8. Insert extracted fields (3)
+    query.mockResolvedValueOnce({ rows: [] });
+    query.mockResolvedValueOnce({ rows: [] });
+    query.mockResolvedValueOnce({ rows: [] });
+    // 9. Update document status
+    query.mockResolvedValueOnce({ rows: [] });
+
+    await processDocument(pool, { chatJSON: mockChatJSON } as any, 'doc-1');
+
+    // Verify classification prompt includes review instructions
+    const classifySystemPrompt = mockChatJSON.mock.calls[0][0];
+    expect(classifySystemPrompt).toContain('User Review Instructions');
+    expect(classifySystemPrompt).toContain('This is definitely an invoice from Acme');
+
+    // Verify extraction prompt includes review instructions
+    const extractSystemPrompt = mockChatJSON.mock.calls[1][0];
+    expect(extractSystemPrompt).toContain('User Review Instructions');
+    expect(extractSystemPrompt).toContain('This is definitely an invoice from Acme');
+  });
+
+  it('flattens array fields into dotted extracted_fields rows', async () => {
+    const pool = createMockPool();
+    const query = pool.query as jest.Mock;
+
+    const docTypeWithArray: DocumentType = {
+      ...mockDocType,
+      extraction_schema: {
+        fields: [
+          { name: 'merchant_name', type: 'string', required: true, description: 'Merchant' },
+          {
+            name: 'items',
+            type: 'array',
+            required: true,
+            description: 'Items',
+            items: {
+              fields: [
+                { name: 'description', type: 'string', required: true, description: '' },
+                { name: 'price', type: 'number', required: true, description: '' },
+              ],
+            },
+          },
+        ],
+      },
+    };
+
+    // 1. Fetch document
+    query.mockResolvedValueOnce({ rows: [mockDocument] });
+    // 2. Update profile
+    query.mockResolvedValueOnce({ rows: [] });
+    // 3. Fetch document types
+    query.mockResolvedValueOnce({ rows: [docTypeWithArray] });
+    // 4. Fetch examples
+    query.mockResolvedValueOnce({ rows: [] });
+
+    mockChatJSON.mockResolvedValueOnce(
+      mockClassificationResponse({ document_type_id: 'type-invoice', confidence: 0.92 }),
+    );
+
+    // 5. Update classification
+    query.mockResolvedValueOnce({ rows: [] });
+    // 6. Fetch document type for extraction
+    query.mockResolvedValueOnce({ rows: [docTypeWithArray] });
+
+    mockChatJSON.mockResolvedValueOnce(
+      mockExtractionResponse({
+        fields: {
+          merchant_name: 'Corner Hardware',
+          items: [
+            { description: 'Screwdriver', price: 7.98 },
+            { description: 'Duct tape', price: 5.49 },
+          ],
+        },
+      }),
+    );
+
+    // 7. Insert extraction record
+    query.mockResolvedValueOnce({ rows: [{ id: 'ext-1' }] });
+    // 8. Insert extracted fields: 1 scalar + 2 items * 2 sub-fields = 5 rows
+    for (let i = 0; i < 5; i++) {
+      query.mockResolvedValueOnce({ rows: [] });
+    }
+    // 9. Update document status
+    query.mockResolvedValueOnce({ rows: [] });
+
+    await processDocument(pool, { chatJSON: mockChatJSON } as any, 'doc-1');
+
+    // Find all INSERT INTO extracted_fields calls
+    const insertCalls = query.mock.calls.filter(
+      (call: any[]) => typeof call[0] === 'string' && call[0].includes('INSERT INTO extracted_fields'),
+    );
+
+    expect(insertCalls).toHaveLength(5);
+
+    // Verify dotted notation field names
+    const fieldNames = insertCalls.map((call: any[]) => call[1][2]);
+    expect(fieldNames).toContain('merchant_name');
+    expect(fieldNames).toContain('items.0.description');
+    expect(fieldNames).toContain('items.0.price');
+    expect(fieldNames).toContain('items.1.description');
+    expect(fieldNames).toContain('items.1.price');
   });
 
   it('skips extraction when classification confidence is low', async () => {

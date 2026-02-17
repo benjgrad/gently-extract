@@ -10,11 +10,13 @@ export function buildClassificationPrompt(
   types: DocumentType[],
   examples: DocumentTypeExample[],
   profile: DocumentProfile,
+  reviewInstructions?: string | null,
 ): ClassificationPrompt {
   const typeSections = types.map((t) => {
     const config = t.classification_config;
     const lines = [
       `### ${t.name}`,
+      `ID: ${t.id}`,
       `Description: ${t.description}`,
       `Keywords: ${config.keywords.join(', ')}`,
       'Structural patterns:',
@@ -59,14 +61,21 @@ export function buildClassificationPrompt(
     '## Instructions',
     'Classify the document below. Respond with JSON:',
     '{',
-    '  "document_type_id": "uuid or null if unknown",',
-    '  "type_name": "name or \'unknown\'",',
+    '  "document_type_id": "the exact ID from the matching type above, or null if unknown",',
+    '  "type_name": "the name of the matching type, or \'unknown\'",',
     '  "confidence": 0.0 to 1.0,',
     '  "reasoning": "Brief explanation"',
     '}',
     '',
+    'IMPORTANT: document_type_id must be the exact UUID from the type definitions above (e.g. the value after "ID:"). Do not make up UUIDs.',
     'Be conservative. If ambiguous, use confidence < 0.7.',
     'If no type matches, set type_name to "unknown" and document_type_id to null.',
+    ...(reviewInstructions ? [
+      '',
+      '## User Review Instructions',
+      'A human reviewer has examined this document and provided the following guidance. Give this strong weight:',
+      reviewInstructions,
+    ] : []),
   ].join('\n');
 
   return { system, user: '' };

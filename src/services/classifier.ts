@@ -12,6 +12,7 @@ export interface ClassificationResult {
 
 export interface ClassifyOptions {
   confidenceThreshold?: number;
+  reviewInstructions?: string | null;
 }
 
 export async function classify(
@@ -23,7 +24,7 @@ export async function classify(
   options: ClassifyOptions = {},
 ): Promise<ClassificationResult> {
   const threshold = options.confidenceThreshold ?? 0.7;
-  const prompt = buildClassificationPrompt(types, examples, profile);
+  const prompt = buildClassificationPrompt(types, examples, profile, options.reviewInstructions);
   const userPrompt = `## Document\n\n${documentText}`;
 
   const result = await client.chatJSON<ClassificationResult>(prompt.system, userPrompt);

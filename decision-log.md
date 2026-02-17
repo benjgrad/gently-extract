@@ -263,3 +263,18 @@ Decisions made during planning and execution of the Gently take-home (Schema-Dri
 **Why separate database**: Clean isolation. Tests can exercise real INSERT/UPDATE/DELETE including constraint behavior. TRUNCATE CASCADE is fast enough for a test suite this size.
 
 **Tradeoff**: Requires creating the test database and running migrations against it. One-time setup cost.
+
+---
+
+## D020: Review instructions stored on document row (not separate table)
+
+**Decision**: Add a nullable `review_instructions TEXT` column to the `documents` table. When a user reprocesses a document with guidance, the instructions are stored here and passed into classification/extraction prompts.
+
+**Alternatives considered**:
+- Separate `review_events` table with history: Full audit trail of every review action. But adds schema complexity for a feature that's primarily about improving the next extraction attempt, not tracking history.
+- Store instructions on `extraction_queue`: Closer to the job, but instructions are really about the document, not the queue entry. Also, queue entries get deleted on reprocess.
+- Instructions as a parameter only (not persisted): Simpler, but if the worker crashes mid-processing, the instructions are lost.
+
+**Why document column**: Instructions travel with the document through the pipeline. The worker reads them alongside `original_text`. After successful extraction, they're cleared (consumed). Simple, discoverable, no joins needed.
+
+**Tradeoff**: No review history. If the same document is reviewed multiple times, only the latest instructions survive. Acceptable — the extraction result itself records what happened.

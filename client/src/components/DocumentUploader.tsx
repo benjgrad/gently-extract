@@ -23,8 +23,10 @@ interface DocumentDetail {
   status: string;
   classification_confidence: number | null;
   classification_reasoning: string | null;
+  review_instructions: string | null;
   error_message: string | null;
   word_count: number;
+  document_type_id: string | null;
   extractions: Array<{
     id: string;
     extracted_data: Record<string, unknown>;
@@ -166,10 +168,37 @@ export default function DocumentUploader() {
     }
   };
 
+  // Reprocess state
+  const [reprocessInstructions, setReprocessInstructions] = useState('');
+  const [reprocessing, setReprocessing] = useState(false);
+
+  const handleReprocess = async (docId: string) => {
+    setReprocessing(true);
+    setError('');
+    try {
+      const body: Record<string, string> = {};
+      if (reprocessInstructions.trim()) body.instructions = reprocessInstructions.trim();
+
+      const res = await fetch(`/api/documents/${docId}/reprocess`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error('Reprocess failed');
+      setReprocessInstructions('');
+      setSelectedDoc(null);
+      fetchDocuments();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Reprocess failed');
+    } finally {
+      setReprocessing(false);
+    }
+  };
+
   if (selectedDoc) {
     return (
       <div>
-        <button style={{ ...btn, background: '#555', marginBottom: 16 }} onClick={() => setSelectedDoc(null)}>
+        <button style={{ ...btn, background: '#555', marginBottom: 16 }} onClick={() => { setSelectedDoc(null); setReprocessInstructions(''); }}>
           Back to list
         </button>
 
@@ -228,6 +257,27 @@ export default function DocumentUploader() {
               ))}
             </div>
           )}
+
+          {/* Reprocess section */}
+          <div style={{ marginTop: 16, padding: 12, background: '#f0f9ff', borderRadius: 4, border: '1px solid #bfdbfe' }}>
+            <h4 style={{ margin: '0 0 8px', fontSize: 14 }}>Reprocess Document</h4>
+            <textarea
+              style={{
+                width: '100%', padding: '8px 10px', border: '1px solid #ccc', borderRadius: 4,
+                fontSize: 13, height: 60, fontFamily: 'system-ui', boxSizing: 'border-box',
+              }}
+              value={reprocessInstructions}
+              onChange={e => setReprocessInstructions(e.target.value)}
+              placeholder='Optional: provide guidance, e.g. "This is an invoice from Acme Corp"'
+            />
+            <button
+              style={{ ...btn, marginTop: 8 }}
+              onClick={() => handleReprocess(selectedDoc.id)}
+              disabled={reprocessing}
+            >
+              {reprocessing ? 'Reprocessing...' : 'Reprocess'}
+            </button>
+          </div>
         </div>
       </div>
     );

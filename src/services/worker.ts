@@ -6,6 +6,7 @@ import { classify } from './classifier';
 import { extract } from './extractor';
 import { chunkDocument, mergeExtractions } from './chunker';
 import { Embedder } from './embedder';
+import { flattenFieldsForStorage } from './field-flattener';
 
 export interface WorkerOptions {
   pollIntervalMs?: number;
@@ -48,7 +49,9 @@ export async function processDocument(pool: Pool, client: AIClient, documentId: 
   );
 
   // 4. Classify
-  const classification = await classify(client, doc.original_text, types, examples, profile);
+  const classification = await classify(client, doc.original_text, types, examples, profile, {
+    reviewInstructions: doc.review_instructions,
+  });
 
   await pool.query(
     `UPDATE documents SET document_type_id = $1, classification_confidence = $2, classification_reasoning = $3, updated_at = NOW() WHERE id = $4`,
@@ -75,7 +78,9 @@ export async function processDocument(pool: Pool, client: AIClient, documentId: 
   const chunks = chunkDocument(doc.original_text);
   const chunkResults = [];
   for (const chunk of chunks) {
-    const result = await extract(client, chunk, docType);
+    const result = await extract(client, chunk, docType, {
+      reviewInstructions: doc.review_instructions,
+    });
     chunkResults.push(result);
   }
   const extraction = chunkResults.length === 1 ? chunkResults[0] : mergeExtractions(chunkResults);
@@ -98,21 +103,19 @@ export async function processDocument(pool: Pool, client: AIClient, documentId: 
   );
   const extractionId = extRows[0].id;
 
-  // 9. Store extracted fields
-  for (const [fieldName, fieldValue] of Object.entries(extraction.fields)) {
-    const fieldDef = docType.extraction_schema.fields.find((f) => f.name === fieldName);
+  // 9. Store extracted fields (flattened: arrays become dotted notation rows)
+  const flattenedFields = flattenFieldsForStorage(
+    extraction.fields,
+    docType.extraction_schema.fields,
+    extraction.field_confidences,
+    extraction.field_provenance,
+  );
+
+  for (const field of flattenedFields) {
     await pool.query(
       `INSERT INTO extracted_fields (extraction_id, document_id, field_name, field_value, field_type, confidence, source_snippet)
        VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [
-        extractionId,
-        doc.id,
-        fieldName,
-        fieldValue != null ? JSON.stringify(fieldValue) : null,
-        fieldDef?.type ?? 'string',
-        extraction.field_confidences[fieldName] ?? null,
-        extraction.field_provenance?.[fieldName]?.text_snippet ?? null,
-      ],
+      [extractionId, doc.id, field.fieldName, field.fieldValue, field.fieldType, field.confidence, field.sourceSnippet],
     );
   }
 
@@ -126,9 +129,9 @@ export async function processDocument(pool: Pool, client: AIClient, documentId: 
     );
   }
 
-  // 11. Update document status
+  // 11. Update document status and clear consumed review instructions
   await pool.query(
-    `UPDATE documents SET status = $1, updated_at = NOW() WHERE id = $2`,
+    `UPDATE documents SET status = $1, review_instructions = NULL, updated_at = NOW() WHERE id = $2`,
     ['extracted', doc.id],
   );
 }

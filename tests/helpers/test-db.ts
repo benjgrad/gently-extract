@@ -1,6 +1,6 @@
 import { Pool } from 'pg';
 
-const TEST_DB_URL = process.env.DATABASE_URL || 'postgresql://gently:gently_dev@localhost:5433/gently_extract_test';
+const TEST_DB_URL = process.env.DATABASE_URL || 'postgresql://gently:gently_dev@localhost:5434/gently_extract_test';
 
 let pool: Pool;
 

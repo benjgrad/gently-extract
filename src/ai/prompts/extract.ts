@@ -17,7 +17,7 @@ function formatField(field: FieldDefinition, indent = ''): string {
   return line;
 }
 
-export function buildExtractionPrompt(type: DocumentType): ExtractionPrompt {
+export function buildExtractionPrompt(type: DocumentType, reviewInstructions?: string | null): ExtractionPrompt {
   const fieldLines = type.extraction_schema.fields.map((f) => formatField(f)).join('\n');
 
   const system = [
@@ -33,7 +33,8 @@ export function buildExtractionPrompt(type: DocumentType): ExtractionPrompt {
     '3. Dates in ISO 8601 (YYYY-MM-DD). Numbers without currency symbols.',
     '4. For each field, note WHERE in the document you found it (provenance).',
     '',
-    '## Response Format',
+    '## Response Format (JSON)',
+    'Respond with a single JSON object:',
     '{',
     '  "fields": {"field_name": "value", ...},',
     '  "field_confidences": {"field_name": 0.0 to 1.0, ...},',
@@ -42,6 +43,12 @@ export function buildExtractionPrompt(type: DocumentType): ExtractionPrompt {
     '  },',
     '  "extraction_notes": "Any quality issues, missing data, or ambiguities"',
     '}',
+    ...(reviewInstructions ? [
+      '',
+      '## User Review Instructions',
+      'A human reviewer has examined this document and provided the following guidance. Give this strong weight:',
+      reviewInstructions,
+    ] : []),
   ].join('\n');
 
   return { system, user: '' };

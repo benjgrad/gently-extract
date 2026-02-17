@@ -9,12 +9,17 @@ export interface ExtractionResult {
   extraction_notes: string;
 }
 
+export interface ExtractOptions {
+  reviewInstructions?: string | null;
+}
+
 export async function extract(
   client: AIClient,
   documentText: string,
   type: DocumentType,
+  options: ExtractOptions = {},
 ): Promise<ExtractionResult> {
-  const prompt = buildExtractionPrompt(type);
+  const prompt = buildExtractionPrompt(type, options.reviewInstructions);
   const userPrompt = `## Document\n\n${documentText}`;
 
   const raw = await client.chatJSON<ExtractionResult>(prompt.system, userPrompt);

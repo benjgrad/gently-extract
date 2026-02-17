@@ -123,4 +123,58 @@ describe('POST /api/documents/:id/reprocess', () => {
     const res = await request(app).post('/api/documents/00000000-0000-0000-0000-000000000000/reprocess');
     expect(res.status).toBe(404);
   });
+
+  it('stores review instructions when provided', async () => {
+    const created = await request(app).post('/api/documents').send({ text: 'reprocess with instructions' });
+
+    await pool.query(
+      `UPDATE extraction_queue SET status = 'completed' WHERE document_id = $1`,
+      [created.body.id]
+    );
+
+    const res = await request(app)
+      .post(`/api/documents/${created.body.id}/reprocess`)
+      .send({ instructions: 'This is an invoice from Acme Corp' });
+
+    expect(res.status).toBe(202);
+
+    // Verify instructions were stored
+    const { rows } = await pool.query(
+      `SELECT review_instructions FROM documents WHERE id = $1`,
+      [created.body.id]
+    );
+    expect(rows[0].review_instructions).toBe('This is an invoice from Acme Corp');
+  });
+
+  it('clears stale extractions on reprocess', async () => {
+    const created = await request(app).post('/api/documents').send({ text: 'will be reprocessed' });
+    const docId = created.body.id;
+
+    // Simulate having an old extraction
+    const typeRes = await pool.query(
+      `INSERT INTO document_types (name, description, extraction_schema) VALUES ($1, $2, $3) RETURNING id`,
+      ['TestType', 'test', JSON.stringify({ fields: [] })]
+    );
+    const typeId = typeRes.rows[0].id;
+
+    await pool.query(
+      `INSERT INTO extractions (document_id, document_type_id, schema_version, extracted_data) VALUES ($1, $2, 1, $3)`,
+      [docId, typeId, '{}']
+    );
+
+    await pool.query(
+      `UPDATE extraction_queue SET status = 'completed' WHERE document_id = $1`,
+      [docId]
+    );
+
+    // Reprocess
+    await request(app).post(`/api/documents/${docId}/reprocess`);
+
+    // Verify old extractions were cleared
+    const { rows } = await pool.query(
+      `SELECT * FROM extractions WHERE document_id = $1`,
+      [docId]
+    );
+    expect(rows).toHaveLength(0);
+  });
 });

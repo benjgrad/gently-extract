@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import SchemaBuilder from './components/SchemaBuilder';
 import DocumentUploader from './components/DocumentUploader';
+import ReviewQueue from './components/ReviewQueue';
 import ExtractionViewer from './components/ExtractionViewer';
 
-type Tab = 'schemas' | 'documents' | 'extractions';
+type Tab = 'schemas' | 'documents' | 'review' | 'extractions';
 
 const tabStyle = (active: boolean): React.CSSProperties => ({
   padding: '10px 24px',
@@ -31,15 +32,19 @@ export default function App() {
           Schema Builder
         </button>
         <button style={tabStyle(tab === 'documents')} onClick={() => setTab('documents')}>
-          Document Uploader
+          Documents
+        </button>
+        <button style={tabStyle(tab === 'review')} onClick={() => setTab('review')}>
+          Review
         </button>
         <button style={tabStyle(tab === 'extractions')} onClick={() => setTab('extractions')}>
-          Extraction Viewer
+          Extractions
         </button>
       </nav>
 
       {tab === 'schemas' && <SchemaBuilder />}
       {tab === 'documents' && <DocumentUploader />}
+      {tab === 'review' && <ReviewQueue />}
       {tab === 'extractions' && <ExtractionViewer />}
     </div>
   );

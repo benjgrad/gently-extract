@@ -140,6 +140,21 @@ describe('classifier', () => {
       expect(prompt.system).toBeDefined();
       expect(prompt.system.length).toBeGreaterThan(100);
     });
+
+    it('includes review instructions when provided', () => {
+      const types = [makeDocType()];
+      const prompt = buildClassificationPrompt(types, [], defaultProfile, 'This is an invoice from Acme Corp');
+
+      expect(prompt.system).toContain('User Review Instructions');
+      expect(prompt.system).toContain('This is an invoice from Acme Corp');
+    });
+
+    it('omits review instructions section when not provided', () => {
+      const types = [makeDocType()];
+      const prompt = buildClassificationPrompt(types, [], defaultProfile, null);
+
+      expect(prompt.system).not.toContain('User Review Instructions');
+    });
   });
 
   describe('classify', () => {
