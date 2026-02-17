@@ -278,3 +278,33 @@ Decisions made during planning and execution of the Gently take-home (Schema-Dri
 **Why document column**: Instructions travel with the document through the pipeline. The worker reads them alongside `original_text`. After successful extraction, they're cleared (consumed). Simple, discoverable, no joins needed.
 
 **Tradeoff**: No review history. If the same document is reviewed multiple times, only the latest instructions survive. Acceptable — the extraction result itself records what happened.
+
+---
+
+## D021: File upload with image OCR via OpenAI Vision
+
+**Decision**: Add `POST /api/documents/upload` endpoint accepting multipart file uploads. Supports .txt, .pdf, .docx (text extraction) and .png, .jpg, .jpeg (OCR via GPT-4o-mini vision). Extract text server-side, then feed into existing ingestion pipeline.
+
+**Alternatives considered**:
+- Modify existing POST /api/documents to handle both JSON and multipart: More complex handler, harder to test. Separate endpoint is cleaner.
+- Client-side text extraction (PDF.js in browser): Shifts complexity to frontend, inconsistent results across browsers, can't handle .docx or images.
+- Tesseract.js for OCR: Free but slower, less accurate, 15MB trained data download. OpenAI Vision already in the stack and more accurate.
+
+**Why separate endpoint**: Clean separation — JSON endpoint unchanged (backward compatible), upload endpoint handles multipart + text extraction. Same `ingest()` pipeline downstream.
+
+**Tradeoff**: Two ingestion endpoints to maintain. Image OCR adds ~$0.01/image API cost. Acceptable given they share the same `ingest()` service — only the input parsing differs.
+
+---
+
+## D022: Dotted notation for array field queryability in extracted_fields
+
+**Decision**: Flatten array items into individual `extracted_fields` rows using `{field}.{index}.{subfield}` dotted notation (e.g., `line_items.0.description`). The flattener is recursive to handle arbitrary nesting depth. Queries without numeric indices (e.g., `line_items.description`) auto-expand to `LIKE 'line_items.%.description'` for cross-item search.
+
+**Alternatives considered**:
+- Separate `extracted_array_items` table with JSONB `item_data` column: Cleaner relational model with natural item-level correlation. But deep nesting requires JSONB operators (which D007 avoided) or a self-referencing tree with recursive CTEs.
+- JSONB operators on `extractions.extracted_data` (`@>`, `->>` paths): Would work but defeats the purpose of the EAV `extracted_fields` table, which exists to avoid JSONB querying for structured lookups.
+- Keep parent array blob row alongside sub-field rows: Data duplication with no query benefit — the blob is unusable for structured queries.
+
+**Why dotted notation**: Reuses existing table, index, and query route with minimal changes. Handles arbitrary nesting depth naturally (path accumulates recursively). No migration needed. Standard JSON-path-style convention. The `(field_name, field_value)` index supports prefix-based LIKE queries efficiently.
+
+**Tradeoff**: Correlating fields within the same array item (e.g., "items where description=Chair AND quantity>5") requires a self-join or post-query filtering. Acceptable — the current structured query API supports single-field filters only. Item correlation could be added later via a dedicated endpoint if needed.
