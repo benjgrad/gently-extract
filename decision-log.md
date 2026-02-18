@@ -527,3 +527,17 @@ Decisions made during planning and execution of the Gently take-home (Schema-Dri
 **Why compile-time defaults object**: Single source of truth for application defaults. Easy to find, easy to adjust. Clear separation from environment-sensitive config (DATABASE_URL, OPENAI_API_KEY).
 
 **Tradeoff**: Adds imports to several files. But the values are now discoverable in one place instead of scattered across 6 files.
+
+---
+
+## D038: Add test factories and fill middleware test coverage gaps
+
+**Decision**: Create shared test factories for mock objects (Pool, Document, DocumentType, QueueJob) in `tests/helpers/factories.ts`. Add dedicated tests for error-handler and request-id middleware. Add chunker edge case tests.
+
+**Alternatives considered**:
+- No shared factories: Keep per-file factories. Works but identical mock objects in 4+ files violates DRY and means updating the Document interface requires changes in multiple test files
+- Test middleware only via integration tests: Does not validate edge cases (missing requestId, error without requestId)
+
+**Why dedicated factories + middleware tests**: Factories reduce maintenance burden as types evolve. Middleware tests close the most visible coverage gap (error handler has zero direct test coverage despite being a production code path).
+
+**Tradeoff**: Tests that import shared factories have a coupling point. If factories break, many tests break. Acceptable because factory functions are simple data constructors.

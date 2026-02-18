@@ -1,8 +1,6 @@
-import { Pool } from 'pg';
-import { ExtractionQueueJob, Document, DocumentType, DocumentTypeExample } from '../../src/types';
 import { mockClassificationResponse, mockExtractionResponse } from '../helpers/mock-openai';
-import { ExtractionResult } from '../../src/services/extractor';
-import { ClassificationResult } from '../../src/services/classifier';
+import { createMockPool, buildDocument, buildDocumentType } from '../helpers/factories';
+import { DocumentType } from '../../src/types';
 
 // Mock the AI client
 const mockChatJSON = jest.fn();
@@ -10,54 +8,8 @@ jest.mock('../../src/ai/client', () => ({
   createAIClient: () => ({ chatJSON: mockChatJSON, vision: jest.fn() }),
 }));
 
-function createMockPool() {
-  return {
-    query: jest.fn(),
-  } as unknown as Pool;
-}
-
-const mockDocument: Document = {
-  id: 'doc-1',
-  original_text: 'INVOICE #INV-001\nFrom: Acme Corp\n\nItem  Qty  Price\nWidget  10  $5.00\n\nTotal: $50.00',
-  content_hash: 'abc123',
-  source_filename: 'test.txt',
-  document_type_id: null,
-  classification_confidence: null,
-  classification_reasoning: null,
-  review_instructions: null,
-  status: 'pending',
-  error_message: null,
-  word_count: 20,
-  section_count: null,
-  has_tables: null,
-  language: null,
-  original_file_path: null,
-  created_at: new Date(),
-  updated_at: new Date(),
-};
-
-const mockDocType: DocumentType = {
-  id: 'type-invoice',
-  name: 'Invoice',
-  description: 'A bill from vendor',
-  version: 1,
-  is_active: true,
-  classification_config: {
-    keywords: ['invoice'],
-    structural_patterns: [],
-    negative_indicators: [],
-    expected_sections: [],
-  },
-  extraction_schema: {
-    fields: [
-      { name: 'invoice_number', type: 'string', required: true, description: 'Invoice ID' },
-      { name: 'vendor_name', type: 'string', required: true, description: 'Vendor' },
-      { name: 'total_amount', type: 'number', required: true, description: 'Total' },
-    ],
-  },
-  created_at: new Date(),
-  updated_at: new Date(),
-};
+const mockDocument = buildDocument();
+const mockDocType = buildDocumentType();
 
 describe('storeExtractionResults', () => {
   let storeExtractionResults: typeof import('../../src/services/worker').storeExtractionResults;

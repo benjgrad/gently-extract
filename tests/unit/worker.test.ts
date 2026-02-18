@@ -1,12 +1,4 @@
-import { Pool } from 'pg';
-import { ExtractionQueueJob } from '../../src/types';
-
-// Mock pool helper
-function createMockPool() {
-  return {
-    query: jest.fn(),
-  } as unknown as Pool;
-}
+import { createMockPool, buildQueueJob } from '../helpers/factories';
 
 describe('worker', () => {
   let createWorker: typeof import('../../src/services/worker').createWorker;
@@ -17,18 +9,7 @@ describe('worker', () => {
 
   describe('claimJob', () => {
     it('claims a pending job using FOR UPDATE SKIP LOCKED', async () => {
-      const mockJob: ExtractionQueueJob = {
-        id: 'job-1',
-        document_id: 'doc-1',
-        status: 'processing',
-        priority: 0,
-        attempts: 1,
-        max_attempts: 3,
-        error_message: null,
-        created_at: new Date(),
-        started_at: new Date(),
-        completed_at: null,
-      };
+      const mockJob = buildQueueJob();
 
       const pool = createMockPool();
       (pool.query as jest.Mock).mockResolvedValueOnce({ rows: [mockJob] });
@@ -57,18 +38,7 @@ describe('worker', () => {
     it('marks job as processing with started_at timestamp', async () => {
       const pool = createMockPool();
       (pool.query as jest.Mock).mockResolvedValueOnce({
-        rows: [{
-          id: 'job-1',
-          document_id: 'doc-1',
-          status: 'processing',
-          priority: 0,
-          attempts: 1,
-          max_attempts: 3,
-          error_message: null,
-          created_at: new Date(),
-          started_at: new Date(),
-          completed_at: null,
-        }],
+        rows: [buildQueueJob()],
       });
 
       const worker = createWorker(pool);
