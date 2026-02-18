@@ -1,5 +1,6 @@
-// src/app.ts — Express setup. Exported for tests. Does NOT import config or pool.
+// src/app.ts — Express setup. Exported for tests.
 import express from 'express';
+import { defaults } from './config';
 import { requestId } from './middleware/request-id';
 import { errorHandler } from './middleware/error-handler';
 import healthRouter from './routes/health';
@@ -11,7 +12,7 @@ import queueRouter from './routes/queue';
 
 export const app = express();
 
-app.use(express.json({ limit: '5mb' }));
+app.use(express.json({ limit: defaults.upload.jsonBodyLimit }));
 app.use(requestId);
 
 // Routes

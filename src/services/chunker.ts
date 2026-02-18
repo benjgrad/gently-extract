@@ -1,4 +1,5 @@
 import { ExtractionResult } from './extractor';
+import { defaults } from '../config';
 
 export interface ChunkOptions {
   maxTokens?: number;
@@ -7,7 +8,7 @@ export interface ChunkOptions {
 
 export function estimateTokens(text: string): number {
   if (text.length === 0) return 0;
-  return Math.max(1, Math.ceil(text.length / 4));
+  return Math.max(1, Math.ceil(text.length / defaults.chunking.charsPerToken));
 }
 
 /**
@@ -15,8 +16,8 @@ export function estimateTokens(text: string): number {
  * Short documents (<maxTokens) return as a single chunk.
  */
 export function chunkDocument(text: string, options: ChunkOptions = {}): string[] {
-  const maxTokens = options.maxTokens ?? 10000;
-  const overlapTokens = options.overlapTokens ?? 200;
+  const maxTokens = options.maxTokens ?? defaults.chunking.maxTokens;
+  const overlapTokens = options.overlapTokens ?? defaults.chunking.overlapTokens;
 
   if (estimateTokens(text) <= maxTokens) {
     return [text];
@@ -63,8 +64,8 @@ export function chunkDocument(text: string, options: ChunkOptions = {}): string[
 }
 
 function hardSplit(text: string, maxTokens: number, overlapTokens: number): string[] {
-  const maxChars = maxTokens * 4;
-  const overlapChars = overlapTokens * 4;
+  const maxChars = maxTokens * defaults.chunking.charsPerToken;
+  const overlapChars = overlapTokens * defaults.chunking.charsPerToken;
   const chunks: string[] = [];
   let start = 0;
 

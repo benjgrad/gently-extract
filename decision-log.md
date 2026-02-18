@@ -513,3 +513,17 @@ Decisions made during planning and execution of the Gently take-home (Schema-Dri
 **Why same-file extraction**: The SRP improvement comes from the function boundary, not the file boundary. `processDocument` drops from 111 lines of mixed orchestration+persistence to ~80 lines of pure orchestration.
 
 **Tradeoff**: `worker.ts` grows slightly in total LOC but each function has a single clear responsibility.
+
+---
+
+## D037: Centralize application constants in `config.ts` defaults object
+
+**Decision**: Add a `defaults` export to `config.ts` for compile-time application constants (pagination limits, upload sizes, chunking params). These are not environment variables.
+
+**Alternatives considered**:
+- Environment variables for all constants: Over-engineering. File size limits and token divisors do not change between environments
+- Leave as magic numbers: Works but scatters related configuration across 6 files. Harder to adjust during tuning
+
+**Why compile-time defaults object**: Single source of truth for application defaults. Easy to find, easy to adjust. Clear separation from environment-sensitive config (DATABASE_URL, OPENAI_API_KEY).
+
+**Tradeoff**: Adds imports to several files. But the values are now discoverable in one place instead of scattered across 6 files.

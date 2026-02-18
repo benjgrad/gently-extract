@@ -16,3 +16,21 @@ export const config = {
     process.env.CLASSIFICATION_CONFIDENCE_THRESHOLD || '0.6'
   ),
 };
+
+/** Compile-time application defaults. Not environment variables. */
+export const defaults = {
+  pagination: {
+    defaultLimit: 20,
+    maxLimit: 100,
+    documentsMaxLimit: 1000,
+  },
+  upload: {
+    maxFileSizeBytes: 10 * 1024 * 1024, // 10MB
+    jsonBodyLimit: '5mb',
+  },
+  chunking: {
+    maxTokens: 10000,
+    overlapTokens: 200,
+    charsPerToken: 4,
+  },
+};

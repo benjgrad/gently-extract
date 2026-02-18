@@ -5,6 +5,7 @@ import path from 'path';
 import { ingest, toIngestionResponse } from '../services/ingestion';
 import { extractText, isSupportedFile, UnsupportedFileTypeError } from '../services/text-extractor';
 import { Document } from '../types';
+import { defaults } from '../config';
 import { getPool, getAIClient, parsePagination } from './helpers';
 
 const UPLOADS_DIR = path.resolve(__dirname, '../../uploads');
@@ -13,7 +14,7 @@ const router = Router();
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024 }, // 10MB
+  limits: { fileSize: defaults.upload.maxFileSizeBytes },
 });
 
 // POST /api/documents — Submit a document for extraction
@@ -102,7 +103,7 @@ router.post('/upload', upload.single('file'), async (req: Request, res: Response
 router.get('/', async (req: Request, res: Response) => {
   try {
     const pool = getPool(req);
-    const { limit, offset } = parsePagination(req.query, 1000);
+    const { limit, offset } = parsePagination(req.query, defaults.pagination.documentsMaxLimit);
     const status = req.query.status as string | undefined;
     const source = req.query.source as string | undefined;
     const typeId = req.query.type as string | undefined;
