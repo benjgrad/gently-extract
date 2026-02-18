@@ -1,12 +1,11 @@
 import { Router, Request, Response } from 'express';
-import { Pool } from 'pg';
 import multer from 'multer';
 import fs from 'fs';
 import path from 'path';
 import { ingest, toIngestionResponse } from '../services/ingestion';
 import { extractText, isSupportedFile, UnsupportedFileTypeError } from '../services/text-extractor';
-import { AIClient } from '../ai/client';
 import { Document } from '../types';
+import { getPool, getAIClient, parsePagination } from './helpers';
 
 const UPLOADS_DIR = path.resolve(__dirname, '../../uploads');
 
@@ -16,10 +15,6 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 }, // 10MB
 });
-
-function getPool(req: Request): Pool {
-  return req.app.locals.pool;
-}
 
 // POST /api/documents — Submit a document for extraction
 router.post('/', async (req: Request, res: Response) => {
@@ -49,7 +44,7 @@ router.post('/', async (req: Request, res: Response) => {
 router.post('/upload', upload.single('file'), async (req: Request, res: Response) => {
   try {
     const pool = getPool(req);
-    const aiClient: AIClient | undefined = req.app.locals.aiClient;
+    const aiClient = getAIClient(req);
     const file = req.file;
 
     if (!file) {
@@ -107,8 +102,7 @@ router.post('/upload', upload.single('file'), async (req: Request, res: Response
 router.get('/', async (req: Request, res: Response) => {
   try {
     const pool = getPool(req);
-    const limit = Math.min(parseInt(req.query.limit as string) || 20, 1000);
-    const offset = parseInt(req.query.offset as string) || 0;
+    const { limit, offset } = parsePagination(req.query, 1000);
     const status = req.query.status as string | undefined;
     const source = req.query.source as string | undefined;
     const typeId = req.query.type as string | undefined;

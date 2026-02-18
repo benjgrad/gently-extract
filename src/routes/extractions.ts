@@ -1,19 +1,14 @@
 import { Router, Request, Response } from 'express';
-import { Pool } from 'pg';
+import { getPool, parsePagination } from './helpers';
 
 const router = Router();
-
-function getPool(req: Request): Pool {
-  return req.app.locals.pool;
-}
 
 // GET /api/extractions?type=...&field=...&value=...&gt=...&lt=...
 router.get('/', async (req: Request, res: Response) => {
   try {
     const pool = getPool(req);
     const { type, field, value, gt, lt } = req.query as Record<string, string | undefined>;
-    const limit = Math.min(parseInt(req.query.limit as string) || 20, 100);
-    const offset = parseInt(req.query.offset as string) || 0;
+    const { limit, offset } = parsePagination(req.query);
 
     if (!type || !field) {
       return res.status(400).json({ error: 'Missing required params: type and field' });

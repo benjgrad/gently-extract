@@ -1,11 +1,7 @@
 import { Router, Request, Response } from 'express';
-import { Pool } from 'pg';
+import { getPool } from './helpers';
 
 const router = Router();
-
-function getPool(req: Request): Pool {
-  return req.app.locals.pool;
-}
 
 // POST /api/schemas — Create a new document type
 router.post('/', async (req: Request, res: Response) => {

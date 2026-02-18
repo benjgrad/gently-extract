@@ -1,16 +1,8 @@
 import { Router, Request, Response } from 'express';
 import { Pool } from 'pg';
-import { Embedder } from '../services/embedder';
+import { getPool, getEmbedder, parsePagination } from './helpers';
 
 const router = Router();
-
-function getPool(req: Request): Pool {
-  return req.app.locals.pool;
-}
-
-function getEmbedder(req: Request): Embedder {
-  return req.app.locals.embedder;
-}
 
 // GET /api/search?q=...&mode=keyword|semantic|hybrid&limit=20&offset=0
 router.get('/', async (req: Request, res: Response) => {
@@ -21,8 +13,7 @@ router.get('/', async (req: Request, res: Response) => {
     }
 
     const mode = (req.query.mode as string) || 'keyword';
-    const limit = Math.min(parseInt(req.query.limit as string) || 20, 100);
-    const offset = parseInt(req.query.offset as string) || 0;
+    const { limit, offset } = parsePagination(req.query);
     const pool = getPool(req);
 
     if (mode === 'semantic') {

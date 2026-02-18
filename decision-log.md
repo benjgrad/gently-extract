@@ -471,3 +471,17 @@ Decisions made during planning and execution of the Gently take-home (Schema-Dri
 **Why Jaccard token overlap**: Simple, deterministic, no dependencies. Splits on whitespace/punctuation and checks word overlap. Correctly handles "Broadway Road, Wormington, WR12 7NL" vs "BROADWAY, WR12 7NL" (shared tokens: broadway, wr12, 7nl → overlap > 50%).
 
 **Tradeoff**: May produce false positives for strings with common words. The 50% threshold and 10-char minimum limit this risk.
+
+---
+
+## D034: Extract shared route helpers into `src/routes/helpers.ts`
+
+**Decision**: Create a shared `helpers.ts` module exporting `getPool`, `getAIClient`, `getEmbedder`, and `parsePagination`. Update all 5 route files to import from it instead of defining local copies.
+
+**Alternatives considered**:
+- Middleware that attaches typed accessors: Adds Express middleware complexity for simple property access
+- Keep per-file helpers: Works but identical 3-line functions in 5 files violates DRY and risks divergence
+
+**Why shared module**: Eliminates exact duplication across 5 files. Single source of truth for pagination defaults. Zero runtime overhead — just function references.
+
+**Tradeoff**: Routes now depend on a shared module. If one route needed a different pool accessor, it would need to bypass the helper. Unlikely given the uniform Express locals pattern.

@@ -1,11 +1,7 @@
 import { Router, Request, Response } from 'express';
-import { Pool } from 'pg';
+import { getPool } from './helpers';
 
 const router = Router();
-
-function getPool(req: Request): Pool {
-  return req.app.locals.pool;
-}
 
 // GET /api/queue — status counts + recent jobs
 router.get('/', async (req: Request, res: Response) => {
