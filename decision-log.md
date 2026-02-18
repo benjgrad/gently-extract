@@ -499,3 +499,17 @@ Decisions made during planning and execution of the Gently take-home (Schema-Dri
 **Why chunker**: Token estimation is fundamentally a text-chunking concern. No production code imports `estimateTokens` from `ai/client` — it was only referenced in test mocks.
 
 **Tradeoff**: If `ai/client.ts` later needs token estimation, it would import from chunker. Minor dependency direction but correct ownership.
+
+---
+
+## D036: Extract `storeExtractionResults` from `processDocument` for SRP
+
+**Decision**: Extract the "store extraction + flatten fields + embed" block (steps 8-10) from `processDocument` into a separate `storeExtractionResults` function in the same file.
+
+**Alternatives considered**:
+- Full pipeline class with step objects: Over-engineering for a sequential 11-step process where each step already delegates to tested services
+- New `src/services/extraction-store.ts` module: Creates a file for a single function with one call site
+
+**Why same-file extraction**: The SRP improvement comes from the function boundary, not the file boundary. `processDocument` drops from 111 lines of mixed orchestration+persistence to ~80 lines of pure orchestration.
+
+**Tradeoff**: `worker.ts` grows slightly in total LOC but each function has a single clear responsibility.

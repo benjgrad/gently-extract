@@ -59,6 +59,127 @@ const mockDocType: DocumentType = {
   updated_at: new Date(),
 };
 
+describe('storeExtractionResults', () => {
+  let storeExtractionResults: typeof import('../../src/services/worker').storeExtractionResults;
+
+  beforeAll(() => {
+    storeExtractionResults = require('../../src/services/worker').storeExtractionResults;
+  });
+
+  it('inserts extraction record and returns extractionId', async () => {
+    const pool = createMockPool();
+    const query = pool.query as jest.Mock;
+
+    query.mockResolvedValueOnce({ rows: [{ id: 'ext-1' }] }); // INSERT extraction
+    query.mockResolvedValueOnce({ rows: [] }); // INSERT extracted_fields (1 field)
+
+    const result = await storeExtractionResults({
+      pool,
+      documentId: 'doc-1',
+      docType: mockDocType,
+      extraction: {
+        fields: { invoice_number: 'INV-001' },
+        field_confidences: { invoice_number: 0.9 },
+        field_provenance: null,
+        extraction_notes: '',
+      },
+      classificationConfidence: 0.92,
+      originalText: 'test text',
+    });
+
+    expect(result).toBe('ext-1');
+    expect(query.mock.calls[0][0]).toContain('INSERT INTO extractions');
+  });
+
+  it('inserts flattened fields for each schema field', async () => {
+    const pool = createMockPool();
+    const query = pool.query as jest.Mock;
+
+    query.mockResolvedValueOnce({ rows: [{ id: 'ext-1' }] });
+    query.mockResolvedValueOnce({ rows: [] }); // field 1
+    query.mockResolvedValueOnce({ rows: [] }); // field 2
+    query.mockResolvedValueOnce({ rows: [] }); // field 3
+
+    await storeExtractionResults({
+      pool,
+      documentId: 'doc-1',
+      docType: mockDocType,
+      extraction: {
+        fields: { invoice_number: 'INV-001', vendor_name: 'Acme', total_amount: 50 },
+        field_confidences: { invoice_number: 0.9, vendor_name: 0.8, total_amount: 0.95 },
+        field_provenance: null,
+        extraction_notes: '',
+      },
+      classificationConfidence: 0.92,
+      originalText: 'test text',
+    });
+
+    const insertFieldCalls = query.mock.calls.filter(
+      (call: any[]) => typeof call[0] === 'string' && call[0].includes('INSERT INTO extracted_fields'),
+    );
+    expect(insertFieldCalls).toHaveLength(3);
+  });
+
+  it('generates embedding when embedder is provided', async () => {
+    const pool = createMockPool();
+    const query = pool.query as jest.Mock;
+
+    query.mockResolvedValueOnce({ rows: [{ id: 'ext-1' }] });
+    query.mockResolvedValueOnce({ rows: [] }); // 1 field
+    query.mockResolvedValueOnce({ rows: [] }); // embedding update
+
+    const mockEmbedder = { embed: jest.fn().mockResolvedValue([0.1, 0.2, 0.3]) };
+
+    await storeExtractionResults({
+      pool,
+      documentId: 'doc-1',
+      docType: mockDocType,
+      extraction: {
+        fields: { invoice_number: 'INV-001' },
+        field_confidences: { invoice_number: 0.9 },
+        field_provenance: null,
+        extraction_notes: '',
+      },
+      classificationConfidence: 0.92,
+      embedder: mockEmbedder as any,
+      originalText: 'test text',
+    });
+
+    expect(mockEmbedder.embed).toHaveBeenCalled();
+    const embeddingCall = query.mock.calls.find(
+      (call: any[]) => typeof call[0] === 'string' && call[0].includes('embedding'),
+    );
+    expect(embeddingCall).toBeDefined();
+  });
+
+  it('skips embedding when embedder is not provided', async () => {
+    const pool = createMockPool();
+    const query = pool.query as jest.Mock;
+
+    query.mockResolvedValueOnce({ rows: [{ id: 'ext-1' }] });
+    query.mockResolvedValueOnce({ rows: [] }); // 1 field
+
+    await storeExtractionResults({
+      pool,
+      documentId: 'doc-1',
+      docType: mockDocType,
+      extraction: {
+        fields: { invoice_number: 'INV-001' },
+        field_confidences: { invoice_number: 0.9 },
+        field_provenance: null,
+        extraction_notes: '',
+      },
+      classificationConfidence: 0.92,
+      originalText: 'test text',
+    });
+
+    const embeddingCall = query.mock.calls.find(
+      (call: any[]) => typeof call[0] === 'string' && call[0].includes('embedding'),
+    );
+    expect(embeddingCall).toBeUndefined();
+  });
+});
+
 describe('worker pipeline', () => {
   let processDocument: typeof import('../../src/services/worker').processDocument;
 

@@ -3,7 +3,7 @@ import { ExtractionQueueJob, Document, DocumentType, DocumentTypeExample } from 
 import { AIClient } from '../ai/client';
 import { profileDocument } from './profiler';
 import { classify } from './classifier';
-import { extract } from './extractor';
+import { extract, ExtractionResult } from './extractor';
 import { chunkDocument, mergeExtractions } from './chunker';
 import { Embedder } from './embedder';
 import { flattenFieldsForStorage } from './field-flattener';
@@ -18,6 +18,67 @@ export interface Worker {
   failJob(jobId: string, error: string): Promise<void>;
   start(): void;
   stop(): Promise<void>;
+}
+
+export interface StoreExtractionInput {
+  pool: Pool;
+  documentId: string;
+  docType: DocumentType;
+  extraction: ExtractionResult;
+  classificationConfidence: number;
+  embedder?: Embedder;
+  originalText: string;
+}
+
+/**
+ * Store extraction results: insert extraction record, flatten fields
+ * into extracted_fields rows, and optionally generate an embedding.
+ */
+export async function storeExtractionResults(input: StoreExtractionInput): Promise<string> {
+  const { pool, documentId, docType, extraction, classificationConfidence, embedder, originalText } = input;
+
+  const { rows: extRows } = await pool.query<{ id: string }>(
+    `INSERT INTO extractions (document_id, document_type_id, schema_version, extracted_data, confidence, field_confidences, extraction_notes, field_provenance)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+     RETURNING id`,
+    [
+      documentId,
+      docType.id,
+      docType.version,
+      JSON.stringify(extraction.fields),
+      classificationConfidence,
+      JSON.stringify(extraction.field_confidences),
+      extraction.extraction_notes || null,
+      extraction.field_provenance ? JSON.stringify(extraction.field_provenance) : null,
+    ],
+  );
+  const extractionId = extRows[0].id;
+
+  const flattenedFields = flattenFieldsForStorage(
+    extraction.fields,
+    docType.extraction_schema.fields,
+    extraction.field_confidences,
+    extraction.field_provenance,
+  );
+
+  for (const field of flattenedFields) {
+    await pool.query(
+      `INSERT INTO extracted_fields (extraction_id, document_id, field_name, field_value, field_type, confidence, source_snippet)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [extractionId, documentId, field.fieldName, field.fieldValue, field.fieldType, field.confidence, field.sourceSnippet],
+    );
+  }
+
+  if (embedder) {
+    const embeddingText = `${originalText}\n\n${JSON.stringify(extraction.fields)}`;
+    const vector = await embedder.embed(embeddingText);
+    await pool.query(
+      `UPDATE extractions SET embedding = $1::vector WHERE id = $2`,
+      [`[${vector.join(',')}]`, extractionId],
+    );
+  }
+
+  return extractionId;
 }
 
 /**
@@ -85,51 +146,18 @@ export async function processDocument(pool: Pool, client: AIClient, documentId: 
   }
   const extraction = chunkResults.length === 1 ? chunkResults[0] : mergeExtractions(chunkResults);
 
-  // 8. Store extraction
-  const { rows: extRows } = await pool.query<{ id: string }>(
-    `INSERT INTO extractions (document_id, document_type_id, schema_version, extracted_data, confidence, field_confidences, extraction_notes, field_provenance)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-     RETURNING id`,
-    [
-      doc.id,
-      docType.id,
-      docType.version,
-      JSON.stringify(extraction.fields),
-      classification.confidence,
-      JSON.stringify(extraction.field_confidences),
-      extraction.extraction_notes || null,
-      extraction.field_provenance ? JSON.stringify(extraction.field_provenance) : null,
-    ],
-  );
-  const extractionId = extRows[0].id;
+  // 8. Store extraction results (record + flattened fields + optional embedding)
+  await storeExtractionResults({
+    pool,
+    documentId: doc.id,
+    docType,
+    extraction,
+    classificationConfidence: classification.confidence,
+    embedder,
+    originalText: doc.original_text,
+  });
 
-  // 9. Store extracted fields (flattened: arrays become dotted notation rows)
-  const flattenedFields = flattenFieldsForStorage(
-    extraction.fields,
-    docType.extraction_schema.fields,
-    extraction.field_confidences,
-    extraction.field_provenance,
-  );
-
-  for (const field of flattenedFields) {
-    await pool.query(
-      `INSERT INTO extracted_fields (extraction_id, document_id, field_name, field_value, field_type, confidence, source_snippet)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [extractionId, doc.id, field.fieldName, field.fieldValue, field.fieldType, field.confidence, field.sourceSnippet],
-    );
-  }
-
-  // 10. Generate and store embedding
-  if (embedder) {
-    const embeddingText = `${doc.original_text}\n\n${JSON.stringify(extraction.fields)}`;
-    const vector = await embedder.embed(embeddingText);
-    await pool.query(
-      `UPDATE extractions SET embedding = $1::vector WHERE id = $2`,
-      [`[${vector.join(',')}]`, extractionId],
-    );
-  }
-
-  // 11. Update document status and clear consumed review instructions
+  // 9. Update document status and clear consumed review instructions
   await pool.query(
     `UPDATE documents SET status = $1, review_instructions = NULL, updated_at = NOW() WHERE id = $2`,
     ['extracted', doc.id],
