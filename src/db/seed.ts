@@ -17,15 +17,18 @@ const invoiceClassification: ClassificationConfig = {
     'total due',
   ],
   structural_patterns: [
-    'contains a table of line items',
-    'has vendor info and invoice number header',
+    'vendor information with full address at top',
+    'itemized table of goods/services with formal headers',
     'includes payment terms and due date',
+    'includes invoice number and billing address',
   ],
   negative_indicators: [
     'purchase order',
     'PO number',
     'ship to address',
     'requisition',
+    'order #',
+    'transaction #',
   ],
   expected_sections: [
     'vendor_info',
@@ -253,11 +256,15 @@ const receiptClassification: ClassificationConfig = {
     'credit card',
     'change due',
     'thank you',
+    'subtotal',
+    'total',
   ],
   structural_patterns: [
-    'short format with merchant name at top',
-    'lists items with prices',
-    'shows payment method and change',
+    'short format, typically under 20 lines',
+    'lists items with prices, often food or retail goods',
+    'shows subtotal, tax, and total',
+    'may include payment method and change',
+    'no vendor address block or invoice number header',
   ],
   negative_indicators: [
     'invoice number',
@@ -265,6 +272,9 @@ const receiptClassification: ClassificationConfig = {
     'ship to',
     'net 30',
     'bill to',
+    'due date',
+    'payment terms',
+    'remittance',
   ],
   expected_sections: [
     'merchant_info',
@@ -323,7 +333,14 @@ Auth #: 883201
 
 Thank you for shopping at Corner Hardware!`;
 
-const receiptExample2 = `RIVERSIDE CAFE
+const receiptExample2 = `Fried Rice                    35,000
+Ice Tea              2        16,000
+
+Subtotal            51,000
+Tax (10%)            5,100
+Total               56,100`;
+
+const receiptExample3 = `RIVERSIDE CAFE
 45 River Rd, Asheville, NC 28801
 Tel: (828) 555-0294
 
@@ -426,10 +443,15 @@ async function seed() {
   await pool.query(
     `INSERT INTO document_type_examples (document_type_id, content, label, notes)
      VALUES ($1, $2, 'positive', $3)`,
-    [receiptId, receiptExample2, 'Cafe receipt with cash payment and change due'],
+    [receiptId, receiptExample2, 'Minimal receipt — just items, subtotal, tax, total. No merchant name or payment method.'],
+  );
+  await pool.query(
+    `INSERT INTO document_type_examples (document_type_id, content, label, notes)
+     VALUES ($1, $2, 'positive', $3)`,
+    [receiptId, receiptExample3, 'Cafe receipt with cash payment and change due'],
   );
 
-  console.log('Seeded 3 document types with 6 examples');
+  console.log('Seeded 3 document types with 7 examples');
   await pool.end();
 }
 

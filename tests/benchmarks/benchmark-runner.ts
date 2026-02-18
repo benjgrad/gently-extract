@@ -92,6 +92,66 @@ async function processWithConcurrency<T>(
   await Promise.all(workers);
 }
 
+// --- Few-shot examples ---
+
+async function seedExamples(
+  pool: Pool,
+  typeId: string,
+  examples: Array<{ content: string; label: 'positive' | 'negative'; notes: string }>,
+): Promise<void> {
+  await pool.query('DELETE FROM document_type_examples WHERE document_type_id = $1', [typeId]);
+  for (const ex of examples) {
+    await pool.query(
+      'INSERT INTO document_type_examples (document_type_id, content, label, notes) VALUES ($1, $2, $3, $4)',
+      [typeId, ex.content, ex.label, ex.notes],
+    );
+  }
+}
+
+const RECEIPT_EXAMPLE_MINIMAL = `Fried Rice                    35,000
+Ice Tea              2        16,000
+
+Subtotal            51,000
+Tax (10%)            5,100
+Total               56,100`;
+
+const RECEIPT_EXAMPLE_FULL = `SUNSHINE BAKERY
+22 Main St
+
+Croissant        2    $7.00
+Latte            1    $5.50
+Muffin           1    $3.25
+
+Subtotal:  $15.75
+Tax (8%):   $1.26
+Total:     $17.01
+
+Cash
+Change: $2.99
+Thank you!`;
+
+const RECEIPT_NEGATIVE_INVOICE = `INVOICE #INV-2024-0847
+Date: March 15, 2024
+
+From: Pacific Supply Co.
+      800 Harbor Blvd, Suite 300
+      Long Beach, CA 90802
+
+Bill To: Greenfield Manufacturing
+         1200 Industrial Pkwy
+         Anaheim, CA 92801
+
+Item                    Qty    Unit Price    Amount
+Steel brackets           50       $12.50    $625.00
+Mounting hardware       100        $3.75    $375.00
+
+                              Subtotal:  $1,000.00
+                              Tax (9%):     $90.00
+                              Total Due: $1,090.00
+
+Payment Terms: Net 30
+Due Date: April 14, 2024`;
+
 // --- Document type seeding ---
 
 async function seedDocumentType(
@@ -120,9 +180,15 @@ async function seedReceiptType(pool: Pool): Promise<string> {
       1,
       true,
       JSON.stringify({
-        keywords: ['receipt', 'transaction', 'cash', 'credit card', 'change due', 'thank you'],
-        structural_patterns: ['short format with merchant name at top', 'lists items with prices', 'shows payment method and change'],
-        negative_indicators: ['invoice number', 'purchase order', 'ship to', 'net 30', 'bill to'],
+        keywords: ['receipt', 'transaction', 'cash', 'credit card', 'change due', 'thank you', 'subtotal', 'total'],
+        structural_patterns: [
+          'short format, typically under 20 lines',
+          'lists items with prices, often food or retail goods',
+          'shows subtotal, tax, and total',
+          'may include payment method and change',
+          'no vendor address block or invoice number header',
+        ],
+        negative_indicators: ['invoice number', 'purchase order', 'ship to', 'net 30', 'bill to', 'due date', 'payment terms', 'remittance'],
         expected_sections: ['merchant_info', 'items', 'totals', 'payment_info'],
       }),
       JSON.stringify({
@@ -147,7 +213,13 @@ async function seedReceiptType(pool: Pool): Promise<string> {
       }),
     ],
   );
-  return rows[0].id;
+  const typeId = rows[0].id;
+  await seedExamples(pool, typeId, [
+    { content: RECEIPT_EXAMPLE_MINIMAL, label: 'positive', notes: 'Minimal receipt — just items, subtotal, tax, total. No merchant name or payment method.' },
+    { content: RECEIPT_EXAMPLE_FULL, label: 'positive', notes: 'Full receipt with merchant name, payment method, and change due.' },
+    { content: RECEIPT_NEGATIVE_INVOICE, label: 'negative', notes: 'Invoice — NOT a receipt. Has invoice number, vendor address, bill-to, payment terms.' },
+  ]);
+  return typeId;
 }
 
 async function seedContractType(pool: Pool): Promise<string> {
@@ -197,8 +269,13 @@ async function seedInvoiceType(pool: Pool): Promise<string> {
       true,
       JSON.stringify({
         keywords: ['invoice', 'bill to', 'ship to', 'due date', 'payment terms', 'net 30', 'invoice number', 'po number'],
-        structural_patterns: ['vendor information at top', 'itemized table of goods/services', 'subtotal/tax/total at bottom'],
-        negative_indicators: ['receipt', 'thank you for your purchase', 'change due', 'cash register'],
+        structural_patterns: [
+          'vendor information with full address at top',
+          'itemized table of goods/services with formal headers',
+          'subtotal/tax/total at bottom',
+          'includes invoice number and billing address',
+        ],
+        negative_indicators: ['receipt', 'thank you for your purchase', 'change due', 'cash register', 'order #', 'transaction #'],
         expected_sections: ['vendor_info', 'billing_info', 'line_items', 'totals'],
       }),
       JSON.stringify({

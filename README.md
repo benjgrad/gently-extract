@@ -2,6 +2,8 @@
 
 Schema-driven document extraction service that ingests unstructured documents, classifies them against user-defined schemas, extracts structured data, and makes it queryable through keyword, semantic, and structured search.
 
+**Live demo:** [gently.gradyserver.com](https://gently.gradyserver.com) | **Source:** [github.com/benjgrad/gently-extract](https://github.com/benjgrad/gently-extract)
+
 ## Quick Start
 
 ```bash

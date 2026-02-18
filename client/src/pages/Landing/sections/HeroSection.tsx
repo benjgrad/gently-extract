@@ -48,6 +48,11 @@ export default function HeroSection() {
         <Button variant="outline" size="lg" asChild>
           <a href="#architecture">Read the Report</a>
         </Button>
+        <Button variant="outline" size="lg" asChild>
+          <a href="https://github.com/benjgrad/gently-extract" target="_blank" rel="noopener noreferrer">
+            GitHub
+          </a>
+        </Button>
       </div>
     </section>
   );

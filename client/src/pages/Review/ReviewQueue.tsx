@@ -8,7 +8,7 @@ import { StatusBadge } from '@/components/shared/StatusBadge';
 import { ConfidenceBar } from '@/components/shared/ConfidenceBar';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { useFetch } from '@/hooks/useFetch';
-import type { DocumentSummary, DocumentDetail, QueueCounts } from '@/types/api';
+import type { DocumentSummary, DocumentDetail } from '@/types/api';
 
 function ReviewCard({
   doc,
@@ -119,7 +119,7 @@ function ReviewCard({
 }
 
 export default function ReviewQueue() {
-  const { data: queueData, refetch: refetchQueue } = useFetch<{ counts: QueueCounts }>('/api/queue');
+  const { data: statsData, refetch: refetchStats } = useFetch<{ counts: Record<string, number>; total: number }>('/api/documents/stats');
   const [classifiedDocs, setClassifiedDocs] = useState<DocumentSummary[]>([]);
   const [failedDocs, setFailedDocs] = useState<DocumentSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -152,13 +152,13 @@ export default function ReviewQueue() {
     try {
       await fetch('/api/queue/retry-failed', { method: 'POST' });
       fetchDocs();
-      refetchQueue();
+      refetchStats();
     } finally {
       setRetrying(false);
     }
   };
 
-  const counts = queueData?.counts;
+  const counts = statsData?.counts;
 
   return (
     <div>
@@ -167,14 +167,14 @@ export default function ReviewQueue() {
         Review uncertain classifications and failed extractions.
       </p>
 
-      {/* Queue stats */}
+      {/* Document stats */}
       {counts && (
-        <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-          {(['pending', 'processing', 'completed', 'failed'] as const).map((s) => (
+        <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-5">
+          {(['pending', 'processing', 'classified', 'extracted', 'failed'] as const).map((s) => (
             <Card key={s}>
               <CardContent className="flex items-center justify-between pt-4 pb-4">
                 <StatusBadge status={s} />
-                <span className="text-2xl font-bold tabular-nums">{counts[s]}</span>
+                <span className="text-2xl font-bold tabular-nums">{counts[s] ?? 0}</span>
               </CardContent>
             </Card>
           ))}
@@ -207,7 +207,7 @@ export default function ReviewQueue() {
                     doc={doc}
                     onReprocessed={() => {
                       fetchDocs();
-                      refetchQueue();
+                      refetchStats();
                     }}
                   />
                 ))}
@@ -239,7 +239,7 @@ export default function ReviewQueue() {
                     doc={doc}
                     onReprocessed={() => {
                       fetchDocs();
-                      refetchQueue();
+                      refetchStats();
                     }}
                   />
                 ))}
