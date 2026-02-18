@@ -68,6 +68,45 @@ describe('chunker', () => {
     expect(chunks[0]).toBe('');
   });
 
+  describe('edge cases', () => {
+    it('handles whitespace-only documents', () => {
+      const chunks = chunkDocument('   \n\n   \t  ');
+      expect(chunks).toHaveLength(1);
+    });
+
+    it('triggers hardSplit for single very long line with no section boundaries', () => {
+      // Create a document that exceeds maxTokens but has no section breaks
+      const longLine = 'x'.repeat(1000); // ~250 tokens
+      const chunks = chunkDocument(longLine, { maxTokens: 100 });
+
+      expect(chunks.length).toBeGreaterThan(1);
+      // All content should be preserved across chunks
+      const totalContent = chunks.reduce((acc, c) => acc + c.length, 0);
+      expect(totalContent).toBeGreaterThanOrEqual(longLine.length);
+    });
+
+    it('hardSplit produces overlapping chunks', () => {
+      const longLine = 'abcdefghij'.repeat(200); // 2000 chars = ~500 tokens
+      const chunks = chunkDocument(longLine, { maxTokens: 200, overlapTokens: 50 });
+
+      expect(chunks.length).toBeGreaterThan(1);
+      // The end of chunk[0] should overlap with the start of chunk[1]
+      const overlapChars = 50 * 4; // overlapTokens * charsPerToken
+      const chunk0End = chunks[0].slice(-overlapChars);
+      expect(chunks[1].startsWith(chunk0End)).toBe(true);
+    });
+
+    it('estimateTokens returns 1 for very short non-empty text', () => {
+      expect(estimateTokens('a')).toBe(1);
+      expect(estimateTokens('ab')).toBe(1);
+      expect(estimateTokens('abc')).toBe(1);
+    });
+
+    it('estimateTokens returns 0 for empty string', () => {
+      expect(estimateTokens('')).toBe(0);
+    });
+  });
+
   describe('mergeExtractions', () => {
     it('takes highest confidence for scalar fields', () => {
       const results = [
