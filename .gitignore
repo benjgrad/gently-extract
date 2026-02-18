@@ -6,3 +6,16 @@ dist/
 .worktrees/
 coverage/
 .DS_Store
+*.tsbuildinfo
+
+# Uploaded original files
+uploads/
+
+# Benchmark data (downloaded and generated, not committed)
+# Regenerate: npm run benchmark:download && npm run benchmark:curate
+tests/fixtures/public/
+tests/benchmarks/ground-truth/
+tests/benchmarks/reports/
+
+# Synthetic test documents (regenerate with seed-custom-types.ts + LLM)
+test-data/documents/

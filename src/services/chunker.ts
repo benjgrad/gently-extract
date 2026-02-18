@@ -15,7 +15,7 @@ export function estimateTokens(text: string): number {
  * Short documents (<maxTokens) return as a single chunk.
  */
 export function chunkDocument(text: string, options: ChunkOptions = {}): string[] {
-  const maxTokens = options.maxTokens ?? 3000;
+  const maxTokens = options.maxTokens ?? 10000;
   const overlapTokens = options.overlapTokens ?? 200;
 
   if (estimateTokens(text) <= maxTokens) {
@@ -71,8 +71,10 @@ function hardSplit(text: string, maxTokens: number, overlapTokens: number): stri
   while (start < text.length) {
     const end = Math.min(start + maxChars, text.length);
     chunks.push(text.slice(start, end));
-    start = end - overlapChars;
-    if (start >= text.length) break;
+    if (end >= text.length) break;
+    const nextStart = end - overlapChars;
+    // Guard: always advance by at least 1 character to avoid infinite loop
+    start = Math.max(nextStart, start + 1);
   }
 
   return chunks;

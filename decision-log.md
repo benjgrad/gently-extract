@@ -308,3 +308,166 @@ Decisions made during planning and execution of the Gently take-home (Schema-Dri
 **Why dotted notation**: Reuses existing table, index, and query route with minimal changes. Handles arbitrary nesting depth naturally (path accumulates recursively). No migration needed. Standard JSON-path-style convention. The `(field_name, field_value)` index supports prefix-based LIKE queries efficiently.
 
 **Tradeoff**: Correlating fields within the same array item (e.g., "items where description=Chair AND quantity>5") requires a self-join or post-query filtering. Acceptable — the current structured query API supports single-field filters only. Item correlation could be added later via a dedicated endpoint if needed.
+
+---
+
+## D023: Select CORD + Kleister-NDA + SROIE for public dataset benchmarking
+
+**Decision**: Use three public document understanding datasets for testing and benchmarking: CORD (receipts, 30 semantic classes), Kleister-NDA (NDAs, 4 extraction fields), and SROIE (receipts, 4 flat fields). Skip RVL-CDIP and FUNSD.
+
+**Alternatives considered**:
+- Include RVL-CDIP: 400K images with classification-only labels. Massive download for marginal value — classification is already well-tested with mocks.
+- Include FUNSD: Entity types (question/answer/header/other) are form layout labels, not extraction fields. Doesn't map to any schema.
+- CORD only (skip SROIE): Loses the simple-extraction benchmark and cross-dataset comparison. SROIE's flat fields (company, date, total) complement CORD's hierarchical line-item focus.
+
+**Why these three**: Each maps to an existing document type (Receipt, Contract). Together they cover simple extraction (SROIE: 4 flat fields), complex extraction (CORD: 30 hierarchical classes), and text-based extraction without OCR (Kleister-NDA: pre-extracted text). Good coverage with manageable scope (10 docs each).
+
+**Tradeoff**: No classification-only benchmark. No form-layout benchmark. Acceptable — the project's value proposition is extraction accuracy, not layout parsing.
+
+---
+
+## D024: Real OpenAI API for benchmarks, mocks for integration tests
+
+**Decision**: The benchmark harness (`npm run benchmark`) calls the real OpenAI API. Integration tests with public data (`tests/integration/public-dataset.test.ts`) use mocks.
+
+**Alternatives considered**:
+- All mocked: Fast, free, deterministic. But a mocked benchmark is a tautology — it measures nothing about actual extraction quality.
+- All real API: Expensive, slow, flaky. Unit/integration tests would break without API keys and would cost money on every `npm test`.
+
+**Why split**: Benchmarks exist to measure real extraction accuracy — mocking defeats the purpose. Integration tests exist to verify pipeline mechanics — real API adds cost without value. `npm test` stays fast and free; `npm run benchmark` is meaningful.
+
+**Tradeoff**: Benchmarks cost ~$0.05-0.10 per run (30 documents x gpt-4o-mini). Non-deterministic — results vary between runs. Mitigated by saving JSON reports for trend tracking.
+
+---
+
+## D025: Gitignore raw dataset files, commit normalized ground truth
+
+**Decision**: Raw dataset files (images, OCR text, annotations) are gitignored and downloaded via `npm run benchmark:download`. Normalized ground truth JSON (30 small files, 10 per dataset) is committed.
+
+**Alternatives considered**:
+- Commit everything: Bloats repo with binary images. Potential license issues with dataset redistribution.
+- Commit nothing: Other developers cannot reproduce benchmarks without running the curation script. Ground truth becomes non-reviewable.
+- Git LFS for images: Adds infrastructure dependency. Overkill for 30 images used only in benchmarks.
+
+**Why this split**: Ground truth files are small (<1KB each), human-readable JSON, and the core of reproducibility. Raw data is large, binary, and reproducible via download script. Reviewers can inspect expected values without downloading anything.
+
+**Tradeoff**: First-time setup requires `npm run benchmark:download && npm run benchmark:curate`. Documented in `tests/benchmarks/README.md`.
+
+---
+
+## D026: Scale benchmark to 1,000 documents across 6 datasets
+
+**Decision**: Expand from 30 documents (3 datasets) to 1,000 documents across 6 datasets: CORD (200 receipts), SROIE (150 receipts), Kleister-NDA (150 contracts), FATURA (200 invoices), VRDU (150 registration forms), Kleister-Charity (150 financial reports).
+
+**Alternatives considered**:
+- Stay at 30 documents: Statistically unreliable — 10 docs per dataset is too small for meaningful F1 scores. Field-level accuracy can swing wildly on a single document.
+- 100 documents (even split): Better than 30 but still thin for 6 datasets. Not enough to surface systemic extraction failures.
+- 2,000+ documents: Diminishing returns on accuracy measurement. API cost scales linearly ($4-10 per run already at 1K).
+
+**Why 1,000**: Large enough for statistically meaningful per-field F1 (150-200 docs per type). Per-dataset counts are weighted by availability: CORD and FATURA have larger pools (200), others capped at 150. Total cost ~$2-5 with gpt-4o-mini.
+
+**Tradeoff**: Download time increases significantly (FATURA ZIP is ~690MB). `benchmark:download` can take 10-20 minutes on first run.
+
+---
+
+## D027: No synthetic data for Letters/Purchase Orders
+
+**Decision**: Accept the gap — no benchmarking for Letters or Purchase Orders. The system still handles these types via user-defined schemas; they just can't be measured against ground truth.
+
+**Alternatives considered**:
+- Generate synthetic documents with GPT-4 and use GPT-4 extraction as ground truth: Circular benchmarking — measures model consistency, not accuracy. A model that consistently gets the wrong answer would score 100%.
+- Manually create 50 sample documents with hand-labeled ground truth: Labor-intensive and still wouldn't represent real-world document diversity.
+- Use form-filling templates: Too uniform — wouldn't test extraction robustness against varied formatting.
+
+**Why honest gap**: Benchmarks are only meaningful when ground truth is independent of the extraction system. Documenting the gap honestly is better than presenting misleading metrics.
+
+**Tradeoff**: Coverage is 4 of 6 requested types (plus Contracts as a bonus). Letters and Purchase Orders remain untested by automated benchmarks.
+
+---
+
+## D028: Concurrency with Promise pool for benchmark throughput
+
+**Decision**: Process documents within each dataset concurrently using a simple Promise-based worker pool (default 5 concurrent). Add exponential backoff retry for rate-limited API calls.
+
+**Alternatives considered**:
+- Sequential processing (status quo at 30 docs): Would take ~2 hours for 1,000 documents at ~7 seconds per doc.
+- Unlimited parallelism (Promise.all): Hammers the API, guaranteed rate limiting. Wastes tokens on failed requests.
+- External job queue (Bull, BullMQ): Over-engineered for a benchmark script that runs once.
+
+**Why Promise pool**: Simple, no dependencies, configurable via `BENCHMARK_CONCURRENCY` env var. With 5 concurrent requests, 1K docs complete in ~25 minutes. Exponential backoff handles rate limits gracefully without manual intervention.
+
+**Tradeoff**: Concurrency introduces non-deterministic processing order. Acceptable — document scores are independent and order doesn't affect metrics.
+
+---
+
+## D029: File persistence for original document preview
+
+**Decision**: Save uploaded files to disk at `uploads/{document_id}{ext}`, store the relative path in a new `original_file_path` column, and serve them via `GET /api/documents/:id/file`. Benchmark runner copies source files into the same directory when `BENCHMARK_KEEP_DATA=true`.
+
+**Alternatives considered**:
+- Store file bytes in Postgres (bytea): Bloats the database, makes backups expensive, doesn't scale. Good for small attachments but not images/PDFs.
+- S3/object storage: Production-correct but over-engineered for a take-home. Adds infrastructure dependency.
+- Base64 in API response: Works for small files but doubles bandwidth. Images in benchmark data would bloat API responses.
+
+**Why disk storage**: Simplest approach that works. Files are served directly via `fs.createReadStream`, no encoding overhead. The `uploads/` directory is gitignored. In production, this would migrate to S3 with signed URLs.
+
+**Tradeoff**: Files are local to the server — no redundancy, no CDN. Acceptable for a single-node take-home assessment.
+
+---
+
+## D030: Fix scoring engine null-null inflation and precision > 1.0
+
+**Decision**: Fix `scoreDataset` and `scoreDocument` in `tests/benchmarks/metrics.ts` to exclude null-null field matches from precision/recall/F1 calculations. Compute separate expectedCount and predictedCount at document level instead of using a single totalScored denominator.
+
+**Alternatives considered**:
+- Count null-null as a positive signal: Inflates metrics — "correctly not predicting" isn't a meaningful extraction achievement
+- Ignore and focus on extraction quality: Metrics would remain untrustworthy (e.g. tax F1=2.0), making improvement unmeasurable
+
+**Why fix first**: Without correct metrics, extraction improvements can't be measured. The existing scorer produced precision > 1.0 for multiple fields (CORD tax: F1=2.0, NDA terms_summary: F1=2.184). Also added validation guard to exclude datasets with all-null ground truth (VRDU had F1=1.0 vacuously).
+
+**Tradeoff**: Reported F1 drops after fix (reveals true baseline), which may look worse in isolation.
+
+---
+
+## D031: Increase chunk size from 3000 to 10000 tokens
+
+**Decision**: Change default `maxTokens` in `chunker.ts` from 3000 to 10000.
+
+**Alternatives considered**:
+- Keep at 3000: Very conservative for gpt-4o-mini's 128K context. Forces long documents (NDAs, financial reports) into multiple chunks, losing cross-section context
+- Set to 32000+: Near model's output limits, could cause truncation or degraded quality
+- Make it configurable per document type: Over-engineering for the benchmark use case
+
+**Why 10000**: ~40KB of text. Keeps most benchmark documents (contracts, financial reports) as a single chunk, avoiding merge artifacts and provenance loss. Chunking still activates for truly large documents. Biggest win for Kleister-NDA (F1=0.172) where party names and governing law are in different sections.
+
+**Tradeoff**: Slightly higher token usage per API call. Minimal cost impact with gpt-4o-mini pricing.
+
+---
+
+## D032: Add chain-of-thought and normalization rules to extraction prompt
+
+**Decision**: Enhance the extraction system prompt with an "Extraction Strategy" section (analyze document structure before extracting) and explicit normalization rules (YYYY-MM-DD dates, plain numbers, full entity names, extract ALL array items).
+
+**Alternatives considered**:
+- Few-shot examples in extraction prompt: Requires per-schema examples, breaks the schema-driven generality
+- Separate chain-of-thought call then extraction: Two API calls per document, doubles cost and latency
+- No prompt changes, rely on model defaults: Baseline was insufficient (NDA party names F1=0.04)
+
+**Why prompt-level guidance**: Zero additional cost, applies universally to all schemas, and addresses the most common extraction failures (abbreviated names, wrong date formats, partial array extraction).
+
+**Tradeoff**: Longer system prompt consumes more input tokens. Negligible with gpt-4o-mini pricing.
+
+---
+
+## D033: Token-overlap string matching for addresses and party names
+
+**Decision**: Add Jaccard token overlap (threshold ≥ 0.5) as a fallback in `matchString` for strings longer than 10 characters. Also expand date parsing to handle day-first named months and short month names, and add 1% relative tolerance for numbers > 100.
+
+**Alternatives considered**:
+- Increase Levenshtein threshold to 10+: Would cause false positives on short strings
+- Use embedding similarity: Requires API calls for matching, defeats offline scoring purpose
+- Fuzzy string matching libraries (fuzzball, fuse.js): Extra dependency for a benchmark utility
+
+**Why Jaccard token overlap**: Simple, deterministic, no dependencies. Splits on whitespace/punctuation and checks word overlap. Correctly handles "Broadway Road, Wormington, WR12 7NL" vs "BROADWAY, WR12 7NL" (shared tokens: broadway, wr12, 7nl → overlap > 50%).
+
+**Tradeoff**: May produce false positives for strings with common words. The 50% threshold and 10-char minimum limit this risk.

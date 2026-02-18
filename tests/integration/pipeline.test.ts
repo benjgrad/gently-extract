@@ -8,7 +8,7 @@ import { Pool } from 'pg';
 
 // Mock the AI client for deterministic responses
 const mockChatJSON = jest.fn();
-const mockAIClient: AIClient = { chatJSON: mockChatJSON };
+const mockAIClient: AIClient = { chatJSON: mockChatJSON, vision: jest.fn() };
 
 let pool: Pool;
 

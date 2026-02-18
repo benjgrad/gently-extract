@@ -79,7 +79,7 @@ export default function ExtractionViewer() {
   const fetchAllDocs = useCallback(async () => {
     try {
       setLoadingDocs(true);
-      const res = await fetch('/api/documents?status=extracted&limit=50');
+      const res = await fetch('/api/documents?status=extracted&limit=1000');
       if (res.ok) {
         const data = await res.json();
         setAllDocs(data.documents || []);
@@ -149,6 +149,16 @@ export default function ExtractionViewer() {
           {selectedDoc.classification_reasoning && (
             <div style={{ fontSize: 12, color: '#555', marginBottom: 12 }}>
               Reasoning: {selectedDoc.classification_reasoning}
+            </div>
+          )}
+
+          {selectedDoc.source_filename && /\.(png|jpg|jpeg)$/i.test(selectedDoc.source_filename) && (
+            <div style={{ marginBottom: 12 }}>
+              <img
+                src={`/api/documents/${selectedDoc.id}/file`}
+                alt="Original document"
+                style={{ maxWidth: '100%', maxHeight: 400, borderRadius: 4, border: '1px solid #ddd' }}
+              />
             </div>
           )}
 

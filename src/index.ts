@@ -11,6 +11,7 @@ app.locals.pool = pool;
 
 const aiClient = createAIClient(config.openaiApiKey);
 const embedder = createEmbedder(config.openaiApiKey);
+app.locals.aiClient = aiClient;
 app.locals.embedder = embedder;
 
 const port = config.port;

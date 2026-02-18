@@ -59,6 +59,7 @@ export interface Document {
   section_count: number | null;
   has_tables: boolean | null;
   language: string | null;
+  original_file_path: string | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -114,6 +115,7 @@ export interface ExtractedField {
 export interface IngestionRequest {
   text: string;
   source_filename?: string;
+  original_file_path?: string;
 }
 
 export interface IngestionResponse {

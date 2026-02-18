@@ -92,7 +92,7 @@ Work on `main` with clean atomic commits. The reviewer reads commit history line
 **Tradeoff**: [What we give up]
 ```
 
-**Numbering:** Continue from last entry. Current: D019. Next: D020.
+**Numbering:** Continue from last entry. Current: D033. Next: D034.
 
 ## Quick Commands
 

@@ -32,6 +32,7 @@ const mockDocument: Document = {
   section_count: null,
   has_tables: null,
   language: null,
+  original_file_path: null,
   created_at: new Date(),
   updated_at: new Date(),
 };

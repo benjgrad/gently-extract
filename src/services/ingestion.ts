@@ -21,11 +21,11 @@ export async function ingest(pool: Pool, input: IngestionRequest): Promise<Inges
 
   // Attempt insert — ON CONFLICT DO NOTHING for atomic dedup
   const { rows: inserted } = await pool.query<Document>(
-    `INSERT INTO documents (original_text, content_hash, source_filename, word_count)
-     VALUES ($1, $2, $3, $4)
+    `INSERT INTO documents (original_text, content_hash, source_filename, word_count, original_file_path)
+     VALUES ($1, $2, $3, $4, $5)
      ON CONFLICT (content_hash) DO NOTHING
      RETURNING *`,
-    [input.text, contentHash, input.source_filename || null, wordCount]
+    [input.text, contentHash, input.source_filename || null, wordCount, input.original_file_path || null]
   );
 
   if (inserted.length > 0) {

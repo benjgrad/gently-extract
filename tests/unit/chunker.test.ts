@@ -15,7 +15,7 @@ describe('chunker', () => {
     estimateTokens = mod.estimateTokens;
   });
 
-  it('returns single chunk for short documents (<3000 tokens)', () => {
+  it('returns single chunk for short documents (<10000 tokens)', () => {
     const text = 'Short document with just a few words.';
     const chunks = chunkDocument(text);
 

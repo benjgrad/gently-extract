@@ -157,6 +157,16 @@ export default function ReviewQueue() {
 
           <div style={{ fontSize: 12, color: '#888', marginBottom: 12 }}>ID: {selectedDoc.id}</div>
 
+          {selectedDoc.source_filename && /\.(png|jpg|jpeg)$/i.test(selectedDoc.source_filename) && (
+            <div style={{ marginBottom: 12 }}>
+              <img
+                src={`/api/documents/${selectedDoc.id}/file`}
+                alt="Original document"
+                style={{ maxWidth: '100%', maxHeight: 400, borderRadius: 4, border: '1px solid #ddd' }}
+              />
+            </div>
+          )}
+
           {selectedDoc.classification_reasoning && (
             <div style={{ padding: 10, background: '#fef3c7', borderRadius: 4, marginBottom: 12, fontSize: 13 }}>
               <strong>Classification reasoning:</strong> {selectedDoc.classification_reasoning}

@@ -20,6 +20,7 @@ interface QueueCounts {
 interface DocumentDetail {
   id: string;
   original_text: string;
+  source_filename: string | null;
   status: string;
   classification_confidence: number | null;
   classification_reasoning: string | null;
@@ -91,6 +92,7 @@ export default function DocumentUploader() {
   // Submit form state
   const [text, setText] = useState('');
   const [filename, setFilename] = useState('');
+  const [file, setFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitResult, setSubmitResult] = useState<{ id: string; is_duplicate: boolean } | null>(null);
 
@@ -101,7 +103,7 @@ export default function DocumentUploader() {
     try {
       setLoading(true);
       const [docRes, queueRes] = await Promise.all([
-        fetch('/api/documents'),
+        fetch('/api/documents?limit=1000'),
         fetch('/api/queue'),
       ]);
       if (docRes.ok) {
@@ -135,14 +137,24 @@ export default function DocumentUploader() {
     setSubmitResult(null);
 
     try {
-      const body: Record<string, string> = { text: text.trim() };
-      if (filename.trim()) body.source_filename = filename.trim();
+      let res: Response;
 
-      const res = await fetch('/api/documents', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
+      if (file) {
+        const formData = new FormData();
+        formData.append('file', file);
+        res = await fetch('/api/documents/upload', {
+          method: 'POST',
+          body: formData,
+        });
+      } else {
+        const body: Record<string, string> = { text: text.trim() };
+        if (filename.trim()) body.source_filename = filename.trim();
+        res = await fetch('/api/documents', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      }
 
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Submit failed');
@@ -150,6 +162,7 @@ export default function DocumentUploader() {
       setSubmitResult({ id: data.id, is_duplicate: data.is_duplicate });
       setText('');
       setFilename('');
+      setFile(null);
       fetchDocuments();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Submit failed');
@@ -209,6 +222,16 @@ export default function DocumentUploader() {
           </div>
 
           <div style={{ fontSize: 12, color: '#888', marginBottom: 8 }}>ID: {selectedDoc.id}</div>
+
+          {selectedDoc.source_filename && /\.(png|jpg|jpeg)$/i.test(selectedDoc.source_filename) && (
+            <div style={{ marginBottom: 12 }}>
+              <img
+                src={`/api/documents/${selectedDoc.id}/file`}
+                alt="Original document"
+                style={{ maxWidth: '100%', maxHeight: 400, borderRadius: 4, border: '1px solid #ddd' }}
+              />
+            </div>
+          )}
 
           {selectedDoc.classification_reasoning && (
             <div style={{ marginBottom: 8 }}>
@@ -303,24 +326,40 @@ export default function DocumentUploader() {
       )}
 
       <form onSubmit={handleSubmit} style={{ ...card, background: '#fff', border: '1px solid #bfdbfe' }}>
+        <span style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Upload File</span>
+        <input
+          type="file"
+          accept=".txt,.pdf,.docx,.png,.jpg,.jpeg"
+          style={{ ...input, padding: '6px 10px' }}
+          onChange={e => { setFile(e.target.files?.[0] || null); setText(''); setFilename(''); }}
+          disabled={!!text}
+        />
+        {file && (
+          <div style={{ fontSize: 12, color: '#065f46', marginTop: 4 }}>
+            Selected: {file.name} ({(file.size / 1024).toFixed(1)} KB)
+          </div>
+        )}
+
+        <div style={{ textAlign: 'center', fontSize: 12, color: '#888', margin: '12px 0' }}>-- or paste text --</div>
+
         <span style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Document Text</span>
         <textarea
           style={{ ...input, height: 160, fontFamily: 'monospace', fontSize: 13 }}
           value={text}
-          onChange={e => setText(e.target.value)}
+          onChange={e => { setText(e.target.value); setFile(null); }}
           placeholder="Paste document text here..."
-          required
+          disabled={!!file}
         />
 
         <span style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4, marginTop: 12 }}>
           Source Filename (optional)
         </span>
         <input style={input} value={filename} onChange={e => setFilename(e.target.value)}
-          placeholder="e.g. invoice-001.txt" />
+          placeholder="e.g. invoice-001.txt" disabled={!!file} />
 
         <div style={{ marginTop: 12 }}>
-          <button type="submit" style={btn} disabled={submitting}>
-            {submitting ? 'Submitting...' : 'Submit Document'}
+          <button type="submit" style={btn} disabled={submitting || (!text.trim() && !file)}>
+            {submitting ? 'Submitting...' : file ? 'Upload File' : 'Submit Document'}
           </button>
         </div>
       </form>

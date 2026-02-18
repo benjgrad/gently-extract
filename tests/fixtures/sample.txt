@@ -1,0 +1,10 @@
+INVOICE #INV-2024-001
+Date: 2024-01-15
+From: Acme Corp
+To: Widget Inc
+
+Line Items:
+1. Widget A - $100.00
+2. Widget B - $250.00
+
+Total: $350.00
