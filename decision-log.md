@@ -485,3 +485,17 @@ Decisions made during planning and execution of the Gently take-home (Schema-Dri
 **Why shared module**: Eliminates exact duplication across 5 files. Single source of truth for pagination defaults. Zero runtime overhead — just function references.
 
 **Tradeoff**: Routes now depend on a shared module. If one route needed a different pool accessor, it would need to bypass the helper. Unlikely given the uniform Express locals pattern.
+
+---
+
+## D035: Consolidate `estimateTokens` to single definition in `chunker.ts`
+
+**Decision**: Remove the duplicate `estimateTokens` export from `src/ai/client.ts`. The canonical definition remains in `src/services/chunker.ts`.
+
+**Alternatives considered**:
+- Shared `src/utils/tokens.ts`: Creates a new module for a single 3-line function. Over-engineering.
+- Keep both: Identical copies that could diverge if one is updated but not the other.
+
+**Why chunker**: Token estimation is fundamentally a text-chunking concern. No production code imports `estimateTokens` from `ai/client` — it was only referenced in test mocks.
+
+**Tradeoff**: If `ai/client.ts` later needs token estimation, it would import from chunker. Minor dependency direction but correct ownership.

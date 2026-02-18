@@ -18,13 +18,11 @@ jest.mock('openai', () => {
 
 describe('AI client', () => {
   let createAIClient: typeof import('../../src/ai/client').createAIClient;
-  let estimateTokens: typeof import('../../src/ai/client').estimateTokens;
   let mockCreate: jest.Mock;
 
   beforeAll(() => {
     const mod = require('../../src/ai/client');
     createAIClient = mod.createAIClient;
-    estimateTokens = mod.estimateTokens;
     mockCreate = require('openai')._mockCreate;
   });
 
@@ -102,18 +100,4 @@ describe('AI client', () => {
     await expect(client.chatJSON('system', 'user')).rejects.toThrow(/rate limit/i);
   });
 
-  describe('estimateTokens', () => {
-    it('estimates ~1 token per 4 characters', () => {
-      const text = 'a'.repeat(400);
-      expect(estimateTokens(text)).toBe(100);
-    });
-
-    it('returns at least 1 for non-empty text', () => {
-      expect(estimateTokens('hi')).toBeGreaterThanOrEqual(1);
-    });
-
-    it('returns 0 for empty text', () => {
-      expect(estimateTokens('')).toBe(0);
-    });
-  });
 });

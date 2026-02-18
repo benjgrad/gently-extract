@@ -8,7 +8,6 @@ import { ClassificationResult } from '../../src/services/classifier';
 const mockChatJSON = jest.fn();
 jest.mock('../../src/ai/client', () => ({
   createAIClient: () => ({ chatJSON: mockChatJSON, vision: jest.fn() }),
-  estimateTokens: (text: string) => Math.ceil(text.length / 4),
 }));
 
 function createMockPool() {

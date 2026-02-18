@@ -4,7 +4,6 @@ import { mockExtractionResponse } from '../helpers/mock-openai';
 const mockChatJSON = jest.fn();
 jest.mock('../../src/ai/client', () => ({
   createAIClient: () => ({ chatJSON: mockChatJSON }),
-  estimateTokens: (text: string) => Math.ceil(text.length / 4),
 }));
 
 function makeInvoiceType(): DocumentType {
